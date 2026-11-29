@@ -1,6 +1,6 @@
 ---
 name: tdd
-description: Guide the agent to use Test-Driven Development (TDD) cycles.
+description: Guide the agent to use Test-Driven Development (TDD) cycles and Go unit test best practices. Always read and follow this skill before writing, modifying, or refactoring Go code or tests.
 ---
 
 # Test-Driven Development (TDD) Workflow
