@@ -1,6 +1,6 @@
 ---
 name: github_pr_workflow
-description: Standard workflow guidelines for creating Pull Requests, including branch creation, commit cleanup, user permission requests before pushing, and monitoring CI status via gh pr checks --watch.
+description: Standard workflow guidelines for creating Pull Requests, including branch creation, TDD implementation, commit cleanup, user permission requests before pushing, and monitoring CI status via gh pr checks --watch.
 ---
 
 # GitHub PR Workflow Guidelines
@@ -17,7 +17,14 @@ git switch -c feature/<feature-name> # or fix/<issue-name>
 
 Never perform work directly on the `main` branch.
 
-## 2. Commit Cleanup
+## 2. Implement with TDD
+
+When adding, modifying, or refactoring Go code or tests:
+
+- Always read and follow the [tdd](../tdd/SKILL.md) skill before making code changes (Red → Green → Refactor cycle and Go unit test best practices).
+- Skip this step only for non-code changes (e.g., documentation or workflow-only edits).
+
+## 3. Commit Cleanup
 
 When creating commits or before opening a Pull Request:
 
@@ -26,14 +33,14 @@ When creating commits or before opening a Pull Request:
 - Clean up and organize commits so they are logical, atomic, and follow Conventional Commits.
 - **Do NOT amend or rewrite commits once pushed to remote**, unless explicitly instructed by the user.
 
-## 3. Obtain User Approval Before Pushing / PR Creation
+## 4. Obtain User Approval Before Pushing / PR Creation
 
 Before running `git push` or `gh pr create`:
 
 - Explicitly ask the user for permission to push the branch and open the Pull Request.
 - Wait for explicit user confirmation before executing `git push` or `gh pr create`.
 
-## 4. Monitor CI Status Post-PR Creation
+## 5. Monitor CI Status Post-PR Creation
 
 After creating the PR with `gh pr create`:
 
