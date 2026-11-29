@@ -130,12 +130,8 @@ func TestLoadSettings(t *testing.T) {
 				tomlContent: "invalid = toml [ broken",
 			},
 			{
-				name:        "Fallback to default settings on legacy shorthand string syntax",
-				tomlContent: `lines = [["model"]]`,
-			},
-			{
-				name:        "Fallback to default settings on mixed table and shorthand syntax",
-				tomlContent: `lines = [[{ type = "agent-state" }, "model"]]`,
+				name:        "Fallback to default settings on non-table widget value",
+				tomlContent: `lines = [[42]]`,
 			},
 		}
 

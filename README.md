@@ -4,6 +4,9 @@
 
 `agystatusline` is a highly customizable terminal status line generator designed for **Google Antigravity CLI**. It parses the session telemetry JSON streamed to its standard input and renders a beautifully formatted, color-coded, and Powerline-compatible status line.
 
+> [!WARNING]
+> **Deprecation Notice:** Shorthand string syntax in `settings.toml` (e.g. `"model"`, `"quota:gemini-5h"`) is deprecated and will be removed in a future release. Existing configs using shorthand strings still work via a temporary fallback, but please migrate to inline table syntax (e.g. `{ type = "model" }`, `{ type = "quota", key = "gemini-5h" }`). Opening and saving your configuration in the interactive TUI (`agystatusline`) automatically writes the new format.
+
 ## Installation
 
 You can install `agystatusline` directly using Go:
