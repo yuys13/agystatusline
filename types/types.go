@@ -3,7 +3,6 @@ package types
 import (
 	"encoding/json"
 	"errors"
-	"fmt"
 	"strings"
 )
 
@@ -157,8 +156,6 @@ type StatusJSON struct {
 }
 
 // WidgetItem configures a single widget in the statusline.
-// It supports plain string representations ("model"), shorthand strings
-// ("quota:gemini-5h", "custom-text:PROD", "git-branch: "), and inline tables.
 type WidgetItem struct {
 	Type   string `toml:"type" json:"type"`
 	Key    string `toml:"key,omitempty" json:"key,omitempty"`
@@ -169,118 +166,6 @@ type WidgetItem struct {
 	// Hint is optional text rendered by a widget only while it has something
 	// in progress, such as the agent-state widget's interrupt key.
 	Hint string `toml:"hint,omitempty" json:"hint,omitempty"`
-}
-
-// UnmarshalTOML implements custom TOML unmarshaling for WidgetItem.
-func (w *WidgetItem) UnmarshalTOML(data any) error {
-	switch v := data.(type) {
-	case string:
-		str := v
-		if strings.Contains(str, ":") {
-			parts := strings.SplitN(str, ":", 2)
-			w.Type = strings.TrimSpace(parts[0])
-			param := parts[1]
-			switch w.Type {
-			case "quota", "quota-bar":
-				w.Key = strings.TrimSpace(param)
-			case "custom-text", "custom":
-				w.Type = "custom-text"
-				w.Text = param
-			case "git-branch", "git-ahead-behind", "git-repo":
-				w.Symbol = param
-			default:
-				w.Key = strings.TrimSpace(param)
-			}
-		} else {
-			w.Type = strings.TrimSpace(str)
-		}
-		if w.Type == "custom" {
-			w.Type = "custom-text"
-		}
-		return nil
-
-	case map[string]any:
-		if t, ok := v["type"].(string); ok {
-			w.Type = strings.TrimSpace(t)
-		}
-		if k, ok := v["key"].(string); ok {
-			w.Key = strings.TrimSpace(k)
-		}
-		if txt, ok := v["text"].(string); ok {
-			w.Text = txt
-		}
-		if sym, ok := v["symbol"].(string); ok {
-			w.Symbol = sym
-		}
-		if c, ok := v["color"].(string); ok {
-			w.Color = strings.TrimSpace(c)
-		}
-		if r, ok := v["raw"].(bool); ok {
-			w.Raw = r
-		}
-		if h, ok := v["hint"].(string); ok {
-			w.Hint = h
-		}
-		if w.Type == "custom" {
-			w.Type = "custom-text"
-		}
-		return nil
-
-	case []byte:
-		return w.UnmarshalTOML(string(v))
-
-	default:
-		return fmt.Errorf("invalid widget format: expected string or table, got %T", data)
-	}
-}
-
-// UnmarshalText implements encoding.TextUnmarshaler for WidgetItem,
-// allowing go-toml/v2 and standard encoders to parse string representations.
-func (w *WidgetItem) UnmarshalText(text []byte) error {
-	return w.UnmarshalTOML(string(text))
-}
-
-// MarshalTOML implements custom TOML marshaling for WidgetItem.
-func (w WidgetItem) MarshalTOML() (any, error) {
-	// A hint cannot be expressed in the string shorthands, so it always
-	// marshals as an inline table.
-	if w.Color == "" && !w.Raw && w.Hint == "" {
-		if (w.Type == "quota" || w.Type == "quota-bar") && w.Key != "" && w.Text == "" && w.Symbol == "" {
-			return w.Type + ":" + w.Key, nil
-		}
-		if w.Type == "custom-text" && w.Text != "" && w.Key == "" && w.Symbol == "" {
-			return "custom-text:" + w.Text, nil
-		}
-		if (w.Type == "git-branch" || w.Type == "git-ahead-behind" || w.Type == "git-repo") && w.Symbol != "" && w.Key == "" && w.Text == "" {
-			return w.Type + ":" + w.Symbol, nil
-		}
-		if w.Key == "" && w.Text == "" && w.Symbol == "" && w.Type != "" {
-			return w.Type, nil
-		}
-	}
-
-	m := map[string]any{
-		"type": w.Type,
-	}
-	if w.Key != "" {
-		m["key"] = w.Key
-	}
-	if w.Text != "" {
-		m["text"] = w.Text
-	}
-	if w.Symbol != "" {
-		m["symbol"] = w.Symbol
-	}
-	if w.Color != "" {
-		m["color"] = w.Color
-	}
-	if w.Raw {
-		m["raw"] = w.Raw
-	}
-	if w.Hint != "" {
-		m["hint"] = w.Hint
-	}
-	return m, nil
 }
 
 // PowerlineConfig defines Powerline styling and separator options.

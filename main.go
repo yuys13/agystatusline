@@ -10,7 +10,6 @@ import (
 	"strings"
 
 	"github.com/mattn/go-isatty"
-	"github.com/pelletier/go-toml/v2"
 	"github.com/yuys13/agystatusline/renderer"
 	"github.com/yuys13/agystatusline/tui"
 	"github.com/yuys13/agystatusline/types"
@@ -70,9 +69,9 @@ func loadSettings() (types.Settings, error) {
 	}
 
 	settings := types.DefaultSettings()
-	err = toml.Unmarshal(data, &settings)
+	err = unmarshalSettingsWithLegacyFallback(data, &settings)
 	if err != nil {
-		lastLoadError = "settings.toml is not valid TOML"
+		lastLoadError = fmt.Sprintf("settings.toml is not valid TOML: %v", err)
 		return types.DefaultSettings(), nil
 	}
 

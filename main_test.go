@@ -3,6 +3,7 @@ package main
 import (
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -119,28 +120,50 @@ func TestLoadSettings(t *testing.T) {
 	})
 
 	t.Run("error handling", func(t *testing.T) {
-		t.Run("Fallback to default settings on invalid TOML", func(t *testing.T) {
-			tempDir := t.TempDir()
-			customPath := filepath.Join(tempDir, "settings.toml")
-			initConfigPath(customPath)
-			lastLoadError = ""
+		const errPrefix = "settings.toml is not valid TOML: "
+		tests := []struct {
+			name        string
+			tomlContent string
+		}{
+			{
+				name:        "Fallback to default settings on invalid TOML",
+				tomlContent: "invalid = toml [ broken",
+			},
+			{
+				name:        "Fallback to default settings on non-table widget value",
+				tomlContent: `lines = [[42]]`,
+			},
+		}
 
-			_ = os.WriteFile(customPath, []byte("invalid = toml [ broken"), 0644)
+		for _, tt := range tests {
+			t.Run(tt.name, func(t *testing.T) {
+				tempDir := t.TempDir()
+				customPath := filepath.Join(tempDir, "settings.toml")
+				initConfigPath(customPath)
+				lastLoadError = ""
 
-			settings, err := loadSettings()
-			if err != nil {
-				t.Fatalf("loadSettings() unexpected error: %v", err)
-			}
-			if len(settings.Lines) != 1 {
-				t.Errorf("loadSettings() lines count = %d, want 1", len(settings.Lines))
-			}
-			if _, statErr := os.Stat(customPath); os.IsNotExist(statErr) {
-				t.Errorf("Settings file was expected to exist at %q, but does not", customPath)
-			}
-			if lastLoadError == "" {
-				t.Errorf("Expected lastLoadError to be recorded, but got empty")
-			}
-		})
+				if err := os.WriteFile(customPath, []byte(tt.tomlContent), 0644); err != nil {
+					t.Fatalf("Failed to write test settings: %v", err)
+				}
+
+				settings, err := loadSettings()
+				if err != nil {
+					t.Fatalf("loadSettings() unexpected error: %v", err)
+				}
+				if len(settings.Lines) != 1 {
+					t.Errorf("loadSettings() lines count = %d, want 1", len(settings.Lines))
+				}
+				if _, statErr := os.Stat(customPath); os.IsNotExist(statErr) {
+					t.Errorf("Settings file was expected to exist at %q, but does not", customPath)
+				}
+				if !strings.HasPrefix(lastLoadError, errPrefix) {
+					t.Errorf("Expected lastLoadError to start with %q, got %q", errPrefix, lastLoadError)
+				}
+				if strings.TrimSpace(strings.TrimPrefix(lastLoadError, errPrefix)) == "" {
+					t.Errorf("Expected non-empty error detail after prefix in lastLoadError, got %q", lastLoadError)
+				}
+			})
+		}
 	})
 }
 
@@ -153,7 +176,7 @@ func TestLoadSettings_PayloadDumpDefaults(t *testing.T) {
 		{
 			name: "toml without payload_dump populates default path",
 			tomlContent: `
-lines = [["model"]]
+lines = [[{ type = "model" }]]
 [general]
 color_level = 1
 `,
@@ -162,7 +185,7 @@ color_level = 1
 		{
 			name: "toml with payload_dump but no path populates default path",
 			tomlContent: `
-lines = [["model"]]
+lines = [[{ type = "model" }]]
 [payload_dump]
 enabled = true
 `,
@@ -171,7 +194,7 @@ enabled = true
 		{
 			name: "toml with explicit empty path populates default path",
 			tomlContent: `
-lines = [["model"]]
+lines = [[{ type = "model" }]]
 [payload_dump]
 enabled = true
 path = ""
@@ -181,7 +204,7 @@ path = ""
 		{
 			name: "toml with whitespace only path populates default path",
 			tomlContent: `
-lines = [["model"]]
+lines = [[{ type = "model" }]]
 [payload_dump]
 enabled = true
 path = "   "
@@ -191,7 +214,7 @@ path = "   "
 		{
 			name: "toml with explicit custom path preserves custom path",
 			tomlContent: `
-lines = [["model"]]
+lines = [[{ type = "model" }]]
 [payload_dump]
 enabled = true
 path = "/custom/status.json"
@@ -230,7 +253,7 @@ func TestLoadSettings_QuotaLabels(t *testing.T) {
 	initConfigPath(customPath)
 
 	tomlContent := `
-lines = [["quota-all"]]
+lines = [[{ type = "quota-all" }]]
 
 [quota]
 order = ["3p-5h", "gemini-5h"]

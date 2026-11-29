@@ -280,7 +280,7 @@ func TestIntegration_TUISaveSettings_PreservesDefaultPayloadDumpPath(t *testing.
 
 	// TOML file without payload_dump section
 	initialTOML := `
-lines = [["model"]]
+lines = [[{ type = "model" }]]
 [general]
 color_level = 1
 `
