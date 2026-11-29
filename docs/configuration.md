@@ -5,24 +5,24 @@ The configuration file is stored in TOML format at `~/.config/agystatusline/sett
 ## Top-Level Structure
 
 ```toml
-# Array of lines, where each line is an array of widget items
+# Array of lines, where each line is an array of widget tables
 lines = [
   [
-    "agent-state",
-    "model",
-    "context-bar",
-    "artifacts",
-    "subagents",
-    "tasks",
-    "sandbox"
+    { type = "agent-state" },
+    { type = "model" },
+    { type = "context-bar" },
+    { type = "artifacts" },
+    { type = "subagents" },
+    { type = "tasks" },
+    { type = "sandbox" }
   ],
   [
-    "git-branch",
-    "git-changes"
+    { type = "git-branch" },
+    { type = "git-changes" }
   ],
   [
-    "quota-bar-5h",
-    "quota-bar-7d"
+    { type = "quota-bar-5h" },
+    { type = "quota-bar-7d" }
   ]
 ]
 
@@ -100,38 +100,27 @@ gemini-argon-wtu-weekly = "Argon 7d"
 
 ## Widget Item Syntax
 
-Widgets inside `lines` can be defined using either **shorthand strings** or **inline tables**:
+Widgets inside `lines` are defined as **inline tables** (`{ type = "..." }`):
 
-1. **Shorthand String Syntax**:
-   - Plain identifier: `"model"`, `"agent-state"`, `"context-bar"`, `"artifacts"`, `"subagents"`, `"tasks"`, `"sandbox"`, `"git-repo"`, `"git-branch"`, `"git-ahead-behind"`, `"git-changes"`
-   - Pre-bound / all-buckets quota: `"quota-all"`, `"quota-5h"`, `"quota-7d"`, `"quota-argon-7d"`, `"quota-3p-5h"`, `"quota-3p-7d"`, `"quota-bar-all"`, `"quota-bar-5h"`, `"quota-bar-7d"`, `"quota-bar-argon-7d"`, `"quota-bar-3p-5h"`, `"quota-bar-3p-7d"`
-   - Parameter shorthand with `:`:
-     - `"quota:gemini-5h"` (sets `key`)
-     - `"quota-bar:gemini-weekly"` (sets `key`)
-     - `"custom-text:PROD"` or `"custom:PROD"` (sets `text`)
-     - `"git-repo:📦 "` (sets `symbol`)
-     - `"git-branch:🌿 "` (sets `symbol`)
-     - `"git-ahead-behind:⇅ "` (sets `symbol`)
+- `{ type = "model" }`
+- `{ type = "quota-5h", color = "brightCyan" }`
+- `{ type = "quota", key = "rpc", text = "RPC", color = "brightGreen", raw = true }`
+- `{ type = "git-repo", symbol = "📦 ", color = "brightBlue" }`
+- `{ type = "git-branch", symbol = "⎇ ", color = "brightMagenta" }`
+- `{ type = "git-ahead-behind", symbol = "⇅ ", color = "brightCyan" }`
+- `{ type = "custom-text", text = "PROD", color = "brightRed", raw = false }`
+- `{ type = "agent-state", hint = "esc to cancel" }` (shows `⚙ WORKING (esc to cancel)` while the agent is busy)
 
-2. **Inline Table Syntax**:
-   Allows fine-grained customization of individual widgets:
-   - `{ type = "quota-5h", color = "brightCyan" }`
-   - `{ type = "quota", key = "rpc", text = "RPC", color = "brightGreen", raw = true }`
-   - `{ type = "git-repo", symbol = "📦 ", color = "brightBlue" }`
-   - `{ type = "git-branch", symbol = "⎇ ", color = "brightMagenta" }`
-   - `{ type = "git-ahead-behind", symbol = "⇅ ", color = "brightCyan" }`
-   - `{ type = "custom-text", text = "PROD", color = "brightRed", raw = false }`
-   - `{ type = "agent-state", hint = "esc to cancel" }` (shows `⚙ WORKING (esc to cancel)` while the agent is busy)
+**Supported Table Properties**:
 
-   **Supported Table Properties**:
-   - `type` (`string`, required): Widget identifier name.
-   - `key` (`string`, optional): Quota lookup key in telemetry (e.g., `"gemini-5h"`, `"gemini-weekly"`, `"3p-5h"`, `"3p-weekly"`).
-   - `text` (`string`, optional): Custom label or text content.
-   - `symbol` (`string`, optional): Custom icon/symbol prefix (e.g. for `git-repo`, `git-branch`, `git-ahead-behind`).
-   - `color` (`string`, optional): Widget color override. Supported formats:
-     - Named color: `black`, `red`, `green`, `yellow`, `blue`, `magenta`, `cyan`, `white`, `brightBlack`, `brightRed`, `brightGreen`, `brightYellow`, `brightBlue`, `brightMagenta`, `brightCyan`, `brightWhite`
-     - ANSI 256: `ansi256:<0-255>` (e.g., `ansi256:208`)
-     - Truecolor Hex: `hex:<RRGGBB>` (e.g., `hex:FF5733`)
-     - Gradient: `gradient:hex:FF0000,hex:0000FF` or `gradient:red,blue`
-   - `raw` (`bool`, optional): When `true`, suppresses the widget title label and outputs only the raw value.
-   - `hint` (`string`, optional): Text appended in parentheses while the widget has an active state. Currently rendered by `agent-state` for any state other than `idle`, for example to advertise the interrupt key: `{ type = "agent-state", hint = "esc to cancel" }`. Unknown busy states also show it.
+- `type` (`string`, required): Widget identifier name.
+- `key` (`string`, optional): Quota lookup key in telemetry (e.g., `"gemini-5h"`, `"gemini-weekly"`, `"3p-5h"`, `"3p-weekly"`).
+- `text` (`string`, optional): Custom label or text content.
+- `symbol` (`string`, optional): Custom icon/symbol prefix (e.g. for `git-repo`, `git-branch`, `git-ahead-behind`).
+- `color` (`string`, optional): Widget color override. Supported formats:
+  - Named color: `black`, `red`, `green`, `yellow`, `blue`, `magenta`, `cyan`, `white`, `brightBlack`, `brightRed`, `brightGreen`, `brightYellow`, `brightBlue`, `brightMagenta`, `brightCyan`, `brightWhite`
+  - ANSI 256: `ansi256:<0-255>` (e.g., `ansi256:208`)
+  - Truecolor Hex: `hex:<RRGGBB>` (e.g., `hex:FF5733`)
+  - Gradient: `gradient:hex:FF0000,hex:0000FF` or `gradient:red,blue`
+- `raw` (`bool`, optional): When `true`, suppresses the widget title label and outputs only the raw value.
+- `hint` (`string`, optional): Text appended in parentheses while the widget has an active state. Currently rendered by `agent-state` for any state other than `idle`, for example to advertise the interrupt key: `{ type = "agent-state", hint = "esc to cancel" }`. Unknown busy states also show it.

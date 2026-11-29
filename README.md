@@ -57,7 +57,11 @@ interrupt key, or for external tooling that reads the rendered status line:
 
 ```toml
 lines = [
-  [{ type = "agent-state", hint = "esc to cancel" }, "model", "context-bar"]
+  [
+    { type = "agent-state", hint = "esc to cancel" },
+    { type = "model" },
+    { type = "context-bar" }
+  ]
 ]
 ```
 

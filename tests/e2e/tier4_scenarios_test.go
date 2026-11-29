@@ -140,7 +140,7 @@ func TestE2E_Tier4_RelativeAndAbsoluteConfigPaths(t *testing.T) {
 	_ = os.MkdirAll(relDir, 0755)
 
 	absPath := filepath.Join(relDir, "custom.toml")
-	_ = os.WriteFile(absPath, []byte("lines = [[\"model\"]]\n"), 0644)
+	_ = os.WriteFile(absPath, []byte("lines = [[{ type = \"model\" }]]\n"), 0644)
 
 	// Test with absolute path
 	stdout, stderr, exitCode := runCLI(t, standardStatusJSON(), "--config", absPath)
@@ -153,7 +153,7 @@ func TestE2E_Tier4_RelativeAndAbsoluteConfigPaths(t *testing.T) {
 
 	// Test with relative path from working directory
 	relFile := filepath.Join(tempDir, "sub", "custom2.toml")
-	_ = os.WriteFile(relFile, []byte("lines = [[\"agent-state\"]]\n"), 0644)
+	_ = os.WriteFile(relFile, []byte("lines = [[{ type = \"agent-state\" }]]\n"), 0644)
 	relPath := filepath.Join("sub", "custom2.toml")
 	stdout, stderr, exitCode = runCLIWithDir(t, standardStatusJSON(), tempDir, "--config", relPath)
 	if exitCode != 0 {

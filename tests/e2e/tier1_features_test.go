@@ -461,7 +461,7 @@ func TestE2E_Tier1_QuotaCustomLabelsConfig(t *testing.T) {
 
 	tempDir := t.TempDir()
 	rawTOML := `
-lines = [["quota-5h", "quota-bar-3p-5h"]]
+lines = [[{ type = "quota-5h" }, { type = "quota-bar-3p-5h" }]]
 
 [quota.labels]
 gemini-5h = "G-5h"
@@ -497,7 +497,7 @@ func TestE2E_Tier1_QuotaAllAndQuotaBarAll(t *testing.T) {
 	t.Run("Default canonical order", func(t *testing.T) {
 		tempDir := t.TempDir()
 		rawTOML := `
-lines = [["quota-all"], ["quota-bar-all"]]
+lines = [[{ type = "quota-all" }], [{ type = "quota-bar-all" }]]
 `
 		cfgPath := filepath.Join(tempDir, "settings.toml")
 		if err := os.WriteFile(cfgPath, []byte(rawTOML), 0600); err != nil {
@@ -527,7 +527,7 @@ lines = [["quota-all"], ["quota-bar-all"]]
 	t.Run("Custom order and exclude", func(t *testing.T) {
 		tempDir := t.TempDir()
 		rawTOML := `
-lines = [["quota-all"]]
+lines = [[{ type = "quota-all" }]]
 
 [quota]
 order = ["3p-5h"]

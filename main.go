@@ -72,7 +72,7 @@ func loadSettings() (types.Settings, error) {
 	settings := types.DefaultSettings()
 	err = toml.Unmarshal(data, &settings)
 	if err != nil {
-		lastLoadError = "settings.toml is not valid TOML"
+		lastLoadError = fmt.Sprintf("settings.toml is not valid TOML: %v", err)
 		return types.DefaultSettings(), nil
 	}
 

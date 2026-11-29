@@ -24,7 +24,7 @@ This file guides AI agents and developers on how to work with the `agystatusline
 ## Architecture & Codebase Layout
 
 - [main.go](main.go): CLI entrypoint, TOML settings initialization (`~/.config/agystatusline/settings.toml`), input TTY routing, and statusline rendering loop.
-- [types/](types/): Core telemetry and configuration structures (`StatusJSON`, `Settings`, `PowerlineConfig`, `GeneralConfig`, `WidgetItem`). Implements TOML unmarshaling/marshaling supporting both string shorthand and inline tables. Used across subpackages to prevent circular imports.
+- [types/](types/): Core telemetry and configuration structures (`StatusJSON`, `Settings`, `PowerlineConfig`, `GeneralConfig`, `WidgetItem`). Used across subpackages to prevent circular imports.
 - [renderer/](renderer/): Standard and Powerline layout renderer. Handles ANSI escape code strip/wrap, visible text width calculations, multi-color palette mappings, gradient text interpolation, and safe ANSI-aware truncation.
 - [utils/](utils/): Git cache manager (in-memory + atomic file persistence under `~/.cache/agystatusline/`) and terminal utility helpers.
 - [widgets/](widgets/): 14 core widget categories (26 widget identifiers) implementing the `Widget` interface.
@@ -35,4 +35,4 @@ This file guides AI agents and developers on how to work with the `agystatusline
 Read these documents on demand rather than keeping them inline:
 
 - [docs/widgets.md](docs/widgets.md): Supported widgets (14 categories / 26 identifiers), default keys/labels, example outputs, and dynamic color rules. Read when adding or modifying widgets.
-- [docs/configuration.md](docs/configuration.md): TOML configuration schema, section options, and widget item syntax (shorthand strings & inline tables). Read when changing settings schema, TOML parsing, or TUI config options.
+- [docs/configuration.md](docs/configuration.md): TOML configuration schema, section options, and widget item syntax. Read when changing settings schema, TOML parsing, or TUI config options.

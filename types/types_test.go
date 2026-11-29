@@ -388,86 +388,26 @@ func TestDefaultSettings(t *testing.T) {
 	})
 }
 
-func TestWidgetItem_UnmarshalTOML(t *testing.T) {
-	t.Run("valid", func(t *testing.T) {
+func TestWidgetItem_TOML(t *testing.T) {
+	t.Run("valid inline tables", func(t *testing.T) {
 		tests := []struct {
 			name     string
-			input    any
+			tomlDoc  string
 			expected WidgetItem
 		}{
 			{
-				name:     "plain string widget",
-				input:    "model",
+				name:     "plain type",
+				tomlDoc:  `widget = { type = "model" }`,
 				expected: WidgetItem{Type: "model"},
 			},
 			{
-				name:     "quota shorthand",
-				input:    "quota:gemini-5h",
-				expected: WidgetItem{Type: "quota", Key: "gemini-5h"},
-			},
-			{
-				name:     "quota-bar shorthand",
-				input:    "quota-bar:gemini-weekly",
+				name:     "quota-bar with key",
+				tomlDoc:  `widget = { type = "quota-bar", key = "gemini-weekly" }`,
 				expected: WidgetItem{Type: "quota-bar", Key: "gemini-weekly"},
 			},
 			{
-				name:     "custom-text shorthand",
-				input:    "custom-text:PROD",
-				expected: WidgetItem{Type: "custom-text", Text: "PROD"},
-			},
-			{
-				name:     "custom alias shorthand",
-				input:    "custom:DEV",
-				expected: WidgetItem{Type: "custom-text", Text: "DEV"},
-			},
-			{
-				name:     "git-branch symbol shorthand with trailing space",
-				input:    "git-branch: ",
-				expected: WidgetItem{Type: "git-branch", Symbol: " "},
-			},
-			{
-				name:     "git-branch custom glyph shorthand",
-				input:    "git-branch: ",
-				expected: WidgetItem{Type: "git-branch", Symbol: " "},
-			},
-			{
-				name:     "git-ahead-behind custom glyph shorthand",
-				input:    "git-ahead-behind:⇅ ",
-				expected: WidgetItem{Type: "git-ahead-behind", Symbol: "⇅ "},
-			},
-			{
-				name:     "git-repo custom glyph shorthand",
-				input:    "git-repo:📦 ",
-				expected: WidgetItem{Type: "git-repo", Symbol: "📦 "},
-			},
-			{
-				name:     "generic unknown shorthand with colon",
-				input:    "other-widget:my-param",
-				expected: WidgetItem{Type: "other-widget", Key: "my-param"},
-			},
-			{
-				name:     "plain string byte slice",
-				input:    []byte("artifacts"),
-				expected: WidgetItem{Type: "artifacts"},
-			},
-			{
-				name: "map with type and key",
-				input: map[string]any{
-					"type": "quota-bar",
-					"key":  "gemini-weekly",
-				},
-				expected: WidgetItem{Type: "quota-bar", Key: "gemini-weekly"},
-			},
-			{
-				name: "map with all fields",
-				input: map[string]any{
-					"type":   "custom-text",
-					"key":    "k1",
-					"text":   "MY_TEXT",
-					"symbol": "sym",
-					"color":  "brightRed",
-					"raw":    true,
-				},
+				name:    "all fields",
+				tomlDoc: `widget = { type = "custom-text", key = "k1", text = "MY_TEXT", symbol = "sym", color = "brightRed", raw = true, hint = "h1" }`,
 				expected: WidgetItem{
 					Type:   "custom-text",
 					Key:    "k1",
@@ -475,226 +415,77 @@ func TestWidgetItem_UnmarshalTOML(t *testing.T) {
 					Symbol: "sym",
 					Color:  "brightRed",
 					Raw:    true,
+					Hint:   "h1",
 				},
 			},
 			{
-				name: "map with custom alias",
-				input: map[string]any{
-					"type": "custom",
-					"text": "ALIASED",
-				},
-				expected: WidgetItem{
-					Type: "custom-text",
-					Text: "ALIASED",
-				},
-			},
-			{
-				name: "map with agent-state hint",
-				input: map[string]any{
-					"type": "agent-state",
-					"hint": "esc to cancel",
-				},
-				expected: WidgetItem{
-					Type: "agent-state",
-					Hint: "esc to cancel",
-				},
+				name:     "agent-state with hint",
+				tomlDoc:  `widget = { type = "agent-state", hint = "esc to cancel" }`,
+				expected: WidgetItem{Type: "agent-state", Hint: "esc to cancel"},
 			},
 		}
 
 		for _, tc := range tests {
 			t.Run(tc.name, func(t *testing.T) {
-				var w WidgetItem
-				err := w.UnmarshalTOML(tc.input)
-				if err != nil {
+				var wrapper struct {
+					Widget WidgetItem `toml:"widget"`
+				}
+				if err := toml.Unmarshal([]byte(tc.tomlDoc), &wrapper); err != nil {
 					t.Fatalf("Unexpected error: %v", err)
 				}
-				if !reflect.DeepEqual(w, tc.expected) {
-					t.Errorf("Expected %+v, got %+v", tc.expected, w)
+				if !reflect.DeepEqual(wrapper.Widget, tc.expected) {
+					t.Errorf("Expected %+v, got %+v", tc.expected, wrapper.Widget)
+				}
+
+				marshaled, err := toml.Marshal(wrapper)
+				if err != nil {
+					t.Fatalf("Marshal failed: %v", err)
+				}
+				var restored struct {
+					Widget WidgetItem `toml:"widget"`
+				}
+				if err := toml.Unmarshal(marshaled, &restored); err != nil {
+					t.Fatalf("Round-trip unmarshal failed: %v", err)
+				}
+				if !reflect.DeepEqual(restored.Widget, tc.expected) {
+					t.Errorf("Round-trip mismatch: expected %+v, got %+v", tc.expected, restored.Widget)
 				}
 			})
 		}
 	})
 
-	t.Run("invalid", func(t *testing.T) {
+	t.Run("invalid shorthand strings and non-table values", func(t *testing.T) {
 		tests := []struct {
-			name  string
-			input any
+			name    string
+			tomlDoc string
 		}{
-			{
-				name:  "invalid integer input",
-				input: 42,
-			},
-			{
-				name:  "invalid boolean input",
-				input: true,
-			},
-			{
-				name:  "invalid float input",
-				input: 3.14,
-			},
+			{name: "plain string shorthand", tomlDoc: `widget = "model"`},
+			{name: "quota colon shorthand", tomlDoc: `widget = "quota:gemini-5h"`},
+			{name: "custom-text colon shorthand", tomlDoc: `widget = "custom-text:PROD"`},
+			{name: "git-branch colon shorthand", tomlDoc: `widget = "git-branch:🌿 "`},
+			{name: "integer value", tomlDoc: `widget = 42`},
+			{name: "boolean value", tomlDoc: `widget = true`},
 		}
 
 		for _, tc := range tests {
 			t.Run(tc.name, func(t *testing.T) {
-				var w WidgetItem
-				err := w.UnmarshalTOML(tc.input)
-				if err == nil {
-					t.Errorf("Expected error for input %v, got nil", tc.input)
+				var wrapper struct {
+					Widget WidgetItem `toml:"widget"`
+				}
+				if err := toml.Unmarshal([]byte(tc.tomlDoc), &wrapper); err == nil {
+					t.Errorf("Expected error for %s, got nil (%+v)", tc.tomlDoc, wrapper.Widget)
 				}
 			})
 		}
 	})
-}
-
-func TestWidgetItem_UnmarshalText(t *testing.T) {
-	tests := []struct {
-		name     string
-		input    string
-		expected WidgetItem
-	}{
-		{
-			name:     "model widget",
-			input:    "model",
-			expected: WidgetItem{Type: "model"},
-		},
-		{
-			name:     "quota shorthand",
-			input:    "quota:3p-5h",
-			expected: WidgetItem{Type: "quota", Key: "3p-5h"},
-		},
-		{
-			name:     "custom text shorthand",
-			input:    "custom-text:STAGING",
-			expected: WidgetItem{Type: "custom-text", Text: "STAGING"},
-		},
-	}
-
-	for _, tc := range tests {
-		t.Run(tc.name, func(t *testing.T) {
-			var w WidgetItem
-			err := w.UnmarshalText([]byte(tc.input))
-			if err != nil {
-				t.Fatalf("Unexpected error unmarshaling text: %v", err)
-			}
-			if !reflect.DeepEqual(w, tc.expected) {
-				t.Errorf("Expected %+v, got %+v", tc.expected, w)
-			}
-		})
-	}
-}
-
-func TestWidgetItem_MarshalTOML(t *testing.T) {
-	tests := []struct {
-		name     string
-		widget   WidgetItem
-		expected any
-	}{
-		{
-			name:     "plain widget",
-			widget:   WidgetItem{Type: "model"},
-			expected: "model",
-		},
-		{
-			name:     "quota shorthand",
-			widget:   WidgetItem{Type: "quota", Key: "gemini-5h"},
-			expected: "quota:gemini-5h",
-		},
-		{
-			name:     "quota-bar shorthand",
-			widget:   WidgetItem{Type: "quota-bar", Key: "gemini-weekly"},
-			expected: "quota-bar:gemini-weekly",
-		},
-		{
-			name:     "custom-text shorthand",
-			widget:   WidgetItem{Type: "custom-text", Text: "PROD"},
-			expected: "custom-text:PROD",
-		},
-		{
-			name:     "git-branch shorthand",
-			widget:   WidgetItem{Type: "git-branch", Symbol: " "},
-			expected: "git-branch: ",
-		},
-		{
-			name:     "git-ahead-behind shorthand",
-			widget:   WidgetItem{Type: "git-ahead-behind", Symbol: "⇅ "},
-			expected: "git-ahead-behind:⇅ ",
-		},
-		{
-			name:     "git-repo shorthand",
-			widget:   WidgetItem{Type: "git-repo", Symbol: "📦 "},
-			expected: "git-repo:📦 ",
-		},
-		{
-			name: "custom colored widget marshaled as map",
-			widget: WidgetItem{
-				Type:  "custom-text",
-				Text:  "PROD",
-				Color: "brightRed",
-			},
-			expected: map[string]any{
-				"type":  "custom-text",
-				"text":  "PROD",
-				"color": "brightRed",
-			},
-		},
-		{
-			name: "raw widget marshaled as map",
-			widget: WidgetItem{
-				Type: "model",
-				Raw:  true,
-			},
-			expected: map[string]any{
-				"type": "model",
-				"raw":  true,
-			},
-		},
-		{
-			name: "widget with multiple properties marshaled as map",
-			widget: WidgetItem{
-				Type:   "custom-text",
-				Key:    "k1",
-				Text:   "txt",
-				Symbol: "sym",
-			},
-			expected: map[string]any{
-				"type":   "custom-text",
-				"key":    "k1",
-				"text":   "txt",
-				"symbol": "sym",
-			},
-		},
-		{
-			name: "agent-state hint marshaled as map",
-			widget: WidgetItem{
-				Type: "agent-state",
-				Hint: "esc to cancel",
-			},
-			expected: map[string]any{
-				"type": "agent-state",
-				"hint": "esc to cancel",
-			},
-		},
-	}
-
-	for _, tc := range tests {
-		t.Run(tc.name, func(t *testing.T) {
-			val, err := tc.widget.MarshalTOML()
-			if err != nil {
-				t.Fatalf("MarshalTOML returned error: %v", err)
-			}
-			if !reflect.DeepEqual(val, tc.expected) {
-				t.Errorf("Expected marshal result %v (%T), got %v (%T)", tc.expected, tc.expected, val, val)
-			}
-		})
-	}
 }
 
 func TestSettings_TOML_Integration(t *testing.T) {
 	t.Run("full TOML document unmarshaling", func(t *testing.T) {
 		tomlData := `
 lines = [
-  ["agent-state", "model", "context-bar", "quota:gemini-5h", "git-branch: "],
-  ["artifacts", "subagents", "tasks", "sandbox", { type = "custom-text", text = "PROD", color = "brightRed", raw = true }]
+  [{ type = "agent-state" }, { type = "model" }, { type = "context-bar" }, { type = "quota", key = "gemini-5h" }, { type = "git-branch", symbol = " " }],
+  [{ type = "artifacts" }, { type = "subagents" }, { type = "tasks" }, { type = "sandbox" }, { type = "custom-text", text = "PROD", color = "brightRed", raw = true }]
 ]
 
 [powerline]
@@ -812,7 +603,7 @@ func TestSettings_TOML_RoundTrip_ComplexCombinations(t *testing.T) {
 				settings: DefaultSettings(),
 			},
 			{
-				name: "multi-line with mixed shorthands, tables, and unicode",
+				name: "multi-line with tables and unicode",
 				settings: Settings{
 					Lines: [][]WidgetItem{
 						{
@@ -1211,164 +1002,12 @@ func TestStatusJSON_AntigravityAndClaudeCode_Payloads(t *testing.T) {
 	})
 }
 
-func TestWidgetItem_UnmarshalText_ShorthandParameters(t *testing.T) {
-	tests := []struct {
-		name     string
-		input    string
-		expected WidgetItem
-	}{
-		{
-			name:     "custom text with multiple colons and URL",
-			input:    "custom-text:http://example.com:8080/path",
-			expected: WidgetItem{Type: "custom-text", Text: "http://example.com:8080/path"},
-		},
-		{
-			name:     "quota with multi-part colon key",
-			input:    "quota:cloud:region:tenant:5h",
-			expected: WidgetItem{Type: "quota", Key: "cloud:region:tenant:5h"},
-		},
-		{
-			name:     "git-branch with colon inside symbol",
-			input:    "git-branch:git: branch: ",
-			expected: WidgetItem{Type: "git-branch", Symbol: "git: branch: "},
-		},
-		{
-			name:     "custom text with leading and trailing spaces in text",
-			input:    "custom-text:  padded text  ",
-			expected: WidgetItem{Type: "custom-text", Text: "  padded text  "},
-		},
-		{
-			name:     "git-branch with space symbol",
-			input:    "git-branch:   ",
-			expected: WidgetItem{Type: "git-branch", Symbol: "   "},
-		},
-		{
-			name:     "japanese unicode text in custom-text",
-			input:    "custom-text:本番環境 (東京)",
-			expected: WidgetItem{Type: "custom-text", Text: "本番環境 (東京)"},
-		},
-		{
-			name:     "nerd font glyph in branch symbol",
-			input:    "git-branch: ",
-			expected: WidgetItem{Type: "git-branch", Symbol: " "},
-		},
-		{
-			name:     "empty shorthand parameter custom-text:",
-			input:    "custom-text:",
-			expected: WidgetItem{Type: "custom-text", Text: ""},
-		},
-		{
-			name:     "empty shorthand parameter quota:",
-			input:    "quota:",
-			expected: WidgetItem{Type: "quota", Key: ""},
-		},
-		{
-			name:     "empty string",
-			input:    "",
-			expected: WidgetItem{Type: ""},
-		},
-	}
-
-	for _, tc := range tests {
-		t.Run(tc.name, func(t *testing.T) {
-			var w WidgetItem
-			err := w.UnmarshalText([]byte(tc.input))
-			if err != nil {
-				t.Fatalf("Unexpected error unmarshaling text %q: %v", tc.input, err)
-			}
-			if !reflect.DeepEqual(w, tc.expected) {
-				t.Errorf("For input %q: expected %+v, got %+v", tc.input, tc.expected, w)
-			}
-		})
-	}
-}
-
-func TestWidgetItem_QuotaShorthand_AllVariants(t *testing.T) {
-	tests := []struct {
-		name      string
-		tomlInput string
-		expected  WidgetItem
-	}{
-		// Individual Quota widgets
-		{"quota-all plain", `"quota-all"`, WidgetItem{Type: "quota-all"}},
-		{"quota-5h plain", `"quota-5h"`, WidgetItem{Type: "quota-5h"}},
-		{"quota-7d plain", `"quota-7d"`, WidgetItem{Type: "quota-7d"}},
-		{"quota-argon-7d plain", `"quota-argon-7d"`, WidgetItem{Type: "quota-argon-7d"}},
-		{"quota-3p-5h plain", `"quota-3p-5h"`, WidgetItem{Type: "quota-3p-5h"}},
-		{"quota-3p-7d plain", `"quota-3p-7d"`, WidgetItem{Type: "quota-3p-7d"}},
-
-		// Individual Quota-Bar widgets
-		{"quota-bar-all plain", `"quota-bar-all"`, WidgetItem{Type: "quota-bar-all"}},
-		{"quota-bar-5h plain", `"quota-bar-5h"`, WidgetItem{Type: "quota-bar-5h"}},
-		{"quota-bar-7d plain", `"quota-bar-7d"`, WidgetItem{Type: "quota-bar-7d"}},
-		{"quota-bar-argon-7d plain", `"quota-bar-argon-7d"`, WidgetItem{Type: "quota-bar-argon-7d"}},
-		{"quota-bar-3p-5h plain", `"quota-bar-3p-5h"`, WidgetItem{Type: "quota-bar-3p-5h"}},
-		{"quota-bar-3p-7d plain", `"quota-bar-3p-7d"`, WidgetItem{Type: "quota-bar-3p-7d"}},
-
-		// Quota colon shorthands
-		{"quota:gemini-5h shorthand", `"quota:gemini-5h"`, WidgetItem{Type: "quota", Key: "gemini-5h"}},
-		{"quota:gemini-weekly shorthand", `"quota:gemini-weekly"`, WidgetItem{Type: "quota", Key: "gemini-weekly"}},
-		{"quota:gemini-argon-wtu-weekly shorthand", `"quota:gemini-argon-wtu-weekly"`, WidgetItem{Type: "quota", Key: "gemini-argon-wtu-weekly"}},
-		{"quota:3p-5h shorthand", `"quota:3p-5h"`, WidgetItem{Type: "quota", Key: "3p-5h"}},
-		{"quota:3p-weekly shorthand", `"quota:3p-weekly"`, WidgetItem{Type: "quota", Key: "3p-weekly"}},
-
-		// Quota-Bar colon shorthands
-		{"quota-bar:gemini-5h shorthand", `"quota-bar:gemini-5h"`, WidgetItem{Type: "quota-bar", Key: "gemini-5h"}},
-		{"quota-bar:gemini-weekly shorthand", `"quota-bar:gemini-weekly"`, WidgetItem{Type: "quota-bar", Key: "gemini-weekly"}},
-		{"quota-bar:gemini-argon-wtu-weekly shorthand", `"quota-bar:gemini-argon-wtu-weekly"`, WidgetItem{Type: "quota-bar", Key: "gemini-argon-wtu-weekly"}},
-		{"quota-bar:3p-5h shorthand", `"quota-bar:3p-5h"`, WidgetItem{Type: "quota-bar", Key: "3p-5h"}},
-		{"quota-bar:3p-weekly shorthand", `"quota-bar:3p-weekly"`, WidgetItem{Type: "quota-bar", Key: "3p-weekly"}},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			var wrapper struct {
-				Widget WidgetItem `toml:"widget"`
-			}
-			doc := "widget = " + tt.tomlInput
-			err := toml.Unmarshal([]byte(doc), &wrapper)
-			if err != nil {
-				t.Fatalf("Failed to unmarshal %s: %v", doc, err)
-			}
-			if !reflect.DeepEqual(wrapper.Widget, tt.expected) {
-				t.Errorf("Expected %+v, got %+v", tt.expected, wrapper.Widget)
-			}
-
-			// Also test UnmarshalText directly without quotes
-			cleanStr := strings.Trim(tt.tomlInput, `"`)
-			var textWidget WidgetItem
-			err = textWidget.UnmarshalText([]byte(cleanStr))
-			if err != nil {
-				t.Fatalf("Failed to UnmarshalText %s: %v", cleanStr, err)
-			}
-			if !reflect.DeepEqual(textWidget, tt.expected) {
-				t.Errorf("UnmarshalText expected %+v, got %+v", tt.expected, textWidget)
-			}
-
-			marshaled, err := toml.Marshal(wrapper)
-			if err != nil {
-				t.Fatalf("Failed to marshal %+v: %v", wrapper, err)
-			}
-			var restored struct {
-				Widget WidgetItem `toml:"widget"`
-			}
-			err = toml.Unmarshal(marshaled, &restored)
-			if err != nil {
-				t.Fatalf("Failed to unmarshal remarshaled %s: %v", string(marshaled), err)
-			}
-			if !reflect.DeepEqual(wrapper.Widget, restored.Widget) {
-				t.Errorf("Roundtrip mismatch: original %+v vs restored %+v (TOML: %s)", wrapper.Widget, restored.Widget, string(marshaled))
-			}
-		})
-	}
-}
-
 func TestSettings_QuotaAllVariants_FullDocumentRoundTrip(t *testing.T) {
 	tomlDoc := `
 lines = [
-  ["quota-5h", "quota-7d", "quota-argon-7d", "quota-3p-5h", "quota-3p-7d"],
-  ["quota-bar-5h", "quota-bar-7d", "quota-bar-argon-7d", "quota-bar-3p-5h", "quota-bar-3p-7d"],
-  ["quota:gemini-5h", "quota:3p-weekly", "quota-bar:gemini-weekly", "quota-bar:3p-5h"]
+  [{ type = "quota-5h" }, { type = "quota-7d" }, { type = "quota-argon-7d" }, { type = "quota-3p-5h" }, { type = "quota-3p-7d" }],
+  [{ type = "quota-bar-5h" }, { type = "quota-bar-7d" }, { type = "quota-bar-argon-7d" }, { type = "quota-bar-3p-5h" }, { type = "quota-bar-3p-7d" }],
+  [{ type = "quota", key = "gemini-5h" }, { type = "quota", key = "3p-weekly" }, { type = "quota-bar", key = "gemini-weekly" }, { type = "quota-bar", key = "3p-5h" }]
 ]
 
 [powerline]
@@ -1418,7 +1057,7 @@ func TestSettings_PayloadDumpConfig(t *testing.T) {
 		{
 			name: "explicitly enabled with custom path",
 			tomlDoc: `
-lines = [["model"]]
+lines = [[{ type = "model" }]]
 [payload_dump]
 enabled = true
 path = "/tmp/custom_payload.json"
@@ -1431,7 +1070,7 @@ path = "/tmp/custom_payload.json"
 		{
 			name: "disabled with explicit path",
 			tomlDoc: `
-lines = [["model"]]
+lines = [[{ type = "model" }]]
 [payload_dump]
 enabled = false
 path = "~/.local/share/agystatusline/payload.json"
@@ -1444,7 +1083,7 @@ path = "~/.local/share/agystatusline/payload.json"
 		{
 			name: "omitted payload_dump section uses zero values when unmarshaled into empty struct",
 			tomlDoc: `
-lines = [["model"]]
+lines = [[{ type = "model" }]]
 `,
 			expected: PayloadDumpConfig{
 				Enabled: false,
@@ -1596,7 +1235,7 @@ func TestSettings_QuotaConfig(t *testing.T) {
 			{
 				name: "subtable [quota.labels]",
 				tomlDoc: `
-lines = [["quota-5h"]]
+lines = [[{ type = "quota-5h" }]]
 [quota.labels]
 gemini-5h = "Gem 5h"
 3p-5h = "Anth 5h"
@@ -1612,7 +1251,7 @@ gemini-5h = "Gem 5h"
 			{
 				name: "inline table under [quota]",
 				tomlDoc: `
-lines = [["quota-5h"]]
+lines = [[{ type = "quota-5h" }]]
 [quota]
 labels = { gemini-weekly = "Gem Weekly" }
 `,
@@ -1697,7 +1336,7 @@ labels = { gemini-weekly = "Gem Weekly" }
 
 	t.Run("TOML unmarshaling overrides default Order and Exclude when specified", func(t *testing.T) {
 		tomlDoc := `
-lines = [["quota-all"]]
+lines = [[{ type = "quota-all" }]]
 
 [quota]
 order = ["3p-5h", "gemini-5h"]
