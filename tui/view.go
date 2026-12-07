@@ -5,7 +5,8 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/charmbracelet/lipgloss"
+	tea "charm.land/bubbletea/v2"
+	"charm.land/lipgloss/v2"
 	"github.com/yuys13/agystatusline/renderer"
 	"github.com/yuys13/agystatusline/types"
 )
@@ -56,19 +57,19 @@ func (m Model) buildPreviewSettings() types.Settings {
 	return previewSettings
 }
 
-func (m Model) View() string {
+func (m Model) View() tea.View {
 	if m.quitting {
 		if m.saved {
-			return "\x1b[0mConfiguration saved successfully. Exiting...\n"
+			return tea.NewView("\x1b[0mConfiguration saved successfully. Exiting...\n")
 		}
-		return "\x1b[0mChanges discarded. Exiting...\n"
+		return tea.NewView("\x1b[0mChanges discarded. Exiting...\n")
 	}
 
 	var s strings.Builder
 
 	if m.activeMenu == menuCorruptedConfig {
 		m.viewCorruptedConfig(&s)
-		return s.String()
+		return tea.NewView(s.String())
 	}
 
 	// Render Live Preview at the top
@@ -109,7 +110,7 @@ func (m Model) View() string {
 		m.viewSelectColorLevel(&s)
 	}
 
-	return s.String()
+	return tea.NewView(s.String())
 }
 
 func (m Model) viewCorruptedConfig(s *strings.Builder) {

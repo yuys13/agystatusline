@@ -1,13 +1,13 @@
 package tui
 
 import (
-	tea "github.com/charmbracelet/bubbletea"
+	tea "charm.land/bubbletea/v2"
 	"github.com/yuys13/agystatusline/types"
 )
 
 func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	switch msg := msg.(type) {
-	case tea.KeyMsg:
+	case tea.KeyPressMsg:
 		switch msg.String() {
 		case "ctrl+c":
 			m.quitting = true
@@ -47,7 +47,7 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	return m, nil
 }
 
-func (m Model) updateCorruptedConfig(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
+func (m Model) updateCorruptedConfig(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	switch msg.String() {
 	case "up", "k":
 		if m.cursor > 0 {
@@ -78,7 +78,7 @@ func (m Model) updateCorruptedConfig(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 	return m, nil
 }
 
-func (m Model) updateMain(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
+func (m Model) updateMain(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	switch msg.String() {
 	case "up", "k":
 		if m.cursor > 0 {
@@ -122,7 +122,7 @@ func (m Model) updateMain(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 	return m, nil
 }
 
-func (m Model) updatePowerline(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
+func (m Model) updatePowerline(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	switch msg.String() {
 	case "up", "k":
 		if m.cursor > 0 {
@@ -168,7 +168,7 @@ func (m Model) updatePowerline(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 	return m, nil
 }
 
-func (m Model) updateLines(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
+func (m Model) updateLines(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	linesCount := len(m.settings.Lines)
 
 	switch msg.String() {
@@ -239,7 +239,7 @@ func (m Model) updateLines(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 	return m, nil
 }
 
-func (m Model) updateItems(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
+func (m Model) updateItems(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	widgets := m.settings.Lines[m.selectedLine]
 	widgetsCount := len(widgets)
 
@@ -325,7 +325,7 @@ func insertWidget(widgets []types.WidgetItem, itemIndex int, newWidget types.Wid
 	return newWidgets, insertIndex
 }
 
-func (m Model) updateAddWidget(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
+func (m Model) updateAddWidget(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	switch msg.String() {
 	case "up", "k":
 		if m.cursor > 0 {
@@ -352,7 +352,7 @@ func (m Model) updateAddWidget(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 	return m, nil
 }
 
-func (m Model) updateSelectTheme(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
+func (m Model) updateSelectTheme(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	switch msg.String() {
 	case "up", "k":
 		if m.cursor > 0 {
@@ -377,7 +377,7 @@ func (m Model) updateSelectTheme(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 	return m, nil
 }
 
-func (m Model) updateSelectSeparator(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
+func (m Model) updateSelectSeparator(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	switch msg.String() {
 	case "up", "k":
 		if m.cursor > 0 {
@@ -402,7 +402,7 @@ func (m Model) updateSelectSeparator(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 	return m, nil
 }
 
-func (m Model) updateSelectStartCap(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
+func (m Model) updateSelectStartCap(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	switch msg.String() {
 	case "up", "k":
 		if m.cursor > 0 {
@@ -427,7 +427,7 @@ func (m Model) updateSelectStartCap(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 	return m, nil
 }
 
-func (m Model) updateSelectEndCap(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
+func (m Model) updateSelectEndCap(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	switch msg.String() {
 	case "up", "k":
 		if m.cursor > 0 {
@@ -452,7 +452,7 @@ func (m Model) updateSelectEndCap(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 	return m, nil
 }
 
-func (m Model) updateSelectColorLevel(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
+func (m Model) updateSelectColorLevel(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	switch msg.String() {
 	case "up", "k":
 		if m.cursor > 0 {

@@ -163,7 +163,7 @@ func TestTUI_LivePreviewModelName(t *testing.T) {
 	settings := types.DefaultSettings()
 	m := NewModel(settings, "/tmp/settings.toml")
 
-	viewStr := m.View()
+	viewStr := m.View().Content
 	expectedModelName := "Gemini 3.5 Flash (Medium)"
 	if !strings.Contains(viewStr, expectedModelName) {
 		t.Errorf("Expected live preview to contain model name %q, but it did not. View output:\n%s", expectedModelName, viewStr)
@@ -175,7 +175,7 @@ func TestTUI_LayoutAndBorders(t *testing.T) {
 	settings := types.DefaultSettings()
 	m := NewModel(settings, "/tmp/settings.toml")
 
-	viewStr := m.View()
+	viewStr := m.View().Content
 
 	// 1. Verify preview is at the top (i.e. "--- Live Preview ---" is shown before "Configuration Menu")
 	previewIdx := strings.Index(viewStr, "--- Live Preview ---")
@@ -215,7 +215,7 @@ func TestTUI_LivePreviewQuota(t *testing.T) {
 	}
 	m := NewModel(settings, "/tmp/settings.toml")
 
-	viewStr := renderer.StripAnsi(m.View())
+	viewStr := renderer.StripAnsi(m.View().Content)
 	if !strings.Contains(viewStr, "Gemini 5h 50.19% (2h 28m)") {
 		t.Errorf("Expected live preview to contain 'Gemini 5h 50.19%% (2h 28m)', but it did not. View:\n%s", viewStr)
 	}
@@ -230,7 +230,7 @@ func TestTUI_LivePreviewQuota(t *testing.T) {
 			{{Type: "quota-bar-all"}},
 		}
 		mAll := NewModel(s, "/tmp/settings.toml")
-		vAll := renderer.StripAnsi(mAll.View())
+		vAll := renderer.StripAnsi(mAll.View().Content)
 
 		for _, want := range []string{
 			"Gemini 5h 50.19% (2h 28m) · Gemini 7d 90.91% (6d 13h) · Argon 7d 100.00% (6d 23h) · Claude 5h 100.00% (4h 59m) · Claude 7d 100.00% (6d 23h)",
@@ -266,7 +266,7 @@ func TestTUI_LivePreviewAddWidget(t *testing.T) {
 	}
 	m.cursor = targetIdx
 
-	viewStr := m.View()
+	viewStr := m.View().Content
 
 	lines := strings.Split(viewStr, "\n")
 	if len(lines) < 5 {
@@ -288,7 +288,7 @@ func TestTUI_LivePreviewSandbox(t *testing.T) {
 	)
 	m := NewModel(settings, "/tmp/settings.toml")
 
-	viewStr := renderer.StripAnsi(m.View())
+	viewStr := renderer.StripAnsi(m.View().Content)
 	// Since sandbox.enabled will be configured as true in the preview context,
 	// the preview output should contain "sandbox on"
 	if !strings.Contains(viewStr, "sandbox on") {
@@ -301,7 +301,7 @@ func TestTUI_MainMenuSaveExitSpacing(t *testing.T) {
 	settings := types.DefaultSettings()
 	m := NewModel(settings, "/tmp/settings.toml")
 
-	viewStr := m.View()
+	viewStr := m.View().Content
 
 	colorLevelIdx := strings.Index(viewStr, "Select Color Level")
 
@@ -354,7 +354,7 @@ func TestTUI_ViewSubmenus(t *testing.T) {
 			m.activeMenu = tt.activeMenu
 			m.selectedLine = tt.selectedLine
 
-			viewStr := m.View()
+			viewStr := m.View().Content
 			if !strings.Contains(viewStr, tt.wantSubstr) {
 				t.Errorf("Expected %q in view when activeMenu=%q, got:\n%s", tt.wantSubstr, tt.activeMenu, viewStr)
 			}
@@ -369,7 +369,7 @@ func TestTUI_View_QuittingScreensAndMoveIndicators(t *testing.T) {
 	// 1. View when quitting and saved == true
 	m.quitting = true
 	m.saved = true
-	viewSaved := m.View()
+	viewSaved := m.View().Content
 	if !strings.Contains(viewSaved, "Configuration saved successfully. Exiting...") {
 		t.Errorf("Expected quitting view with saved=true to contain saved success message, got:\n%s", viewSaved)
 	}
@@ -377,7 +377,7 @@ func TestTUI_View_QuittingScreensAndMoveIndicators(t *testing.T) {
 	// 2. View when quitting and saved == false
 	m.quitting = true
 	m.saved = false
-	viewDiscarded := m.View()
+	viewDiscarded := m.View().Content
 	if !strings.Contains(viewDiscarded, "Changes discarded. Exiting...") {
 		t.Errorf("Expected quitting view with saved=false to contain changes discarded message, got:\n%s", viewDiscarded)
 	}
@@ -387,7 +387,7 @@ func TestTUI_View_QuittingScreensAndMoveIndicators(t *testing.T) {
 	m.activeMenu = "lines"
 	m.cursor = 0
 	m.moveMode = true
-	viewLinesMove := m.View()
+	viewLinesMove := m.View().Content
 	if !strings.Contains(viewLinesMove, "M Line 1:") {
 		t.Errorf("Expected viewLines to display 'M Line 1:' when moveMode=true, got:\n%s", viewLinesMove)
 	}
@@ -397,7 +397,7 @@ func TestTUI_View_QuittingScreensAndMoveIndicators(t *testing.T) {
 	m.selectedLine = 0
 	m.cursor = 0
 	m.moveMode = true
-	viewItemsMove := m.View()
+	viewItemsMove := m.View().Content
 	if !strings.Contains(viewItemsMove, "M ") {
 		t.Errorf("Expected viewItems to display 'M ' cursor when moveMode=true, got:\n%s", viewItemsMove)
 	}
@@ -408,7 +408,7 @@ func TestTUI_View_QuittingScreensAndMoveIndicators(t *testing.T) {
 	mEmpty := NewModel(emptySettings, "/tmp/settings.toml")
 	mEmpty.activeMenu = "items"
 	mEmpty.selectedLine = 0
-	viewEmptyLine := mEmpty.View()
+	viewEmptyLine := mEmpty.View().Content
 	if !strings.Contains(viewEmptyLine, "(No widgets in this line)") {
 		t.Errorf("Expected viewItems to display '(No widgets in this line)' for empty line, got:\n%s", viewEmptyLine)
 	}
@@ -417,7 +417,7 @@ func TestTUI_View_QuittingScreensAndMoveIndicators(t *testing.T) {
 func TestTUI_MainMenuItems(t *testing.T) {
 	settings := types.DefaultSettings()
 	m := NewModel(settings, "/tmp/settings.toml")
-	viewStr := renderer.StripAnsi(m.View())
+	viewStr := renderer.StripAnsi(m.View().Content)
 
 	expectedItems := []string{
 		"📄 Edit Lines",
