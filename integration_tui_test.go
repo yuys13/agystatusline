@@ -6,7 +6,7 @@ import (
 	"strings"
 	"testing"
 
-	tea "github.com/charmbracelet/bubbletea"
+	tea "charm.land/bubbletea/v2"
 	toml "github.com/pelletier/go-toml/v2"
 	"github.com/yuys13/agystatusline/renderer"
 	"github.com/yuys13/agystatusline/tui"
@@ -15,7 +15,7 @@ import (
 )
 
 // Helper to simulate key presses in Bubble Tea model
-func sendKeys(m tui.Model, keys ...tea.KeyMsg) tui.Model {
+func sendKeys(m tui.Model, keys ...tea.KeyPressMsg) tui.Model {
 	var curr tea.Model = m
 	for _, k := range keys {
 		var cmd tea.Cmd
@@ -25,16 +25,16 @@ func sendKeys(m tui.Model, keys ...tea.KeyMsg) tui.Model {
 	return curr.(tui.Model)
 }
 
-func enterKey() tea.KeyMsg {
-	return tea.KeyMsg{Type: tea.KeyEnter}
+func enterKey() tea.KeyPressMsg {
+	return tea.KeyPressMsg{Code: tea.KeyEnter}
 }
 
-func downKey() tea.KeyMsg {
-	return tea.KeyMsg{Type: tea.KeyDown}
+func downKey() tea.KeyPressMsg {
+	return tea.KeyPressMsg{Code: tea.KeyDown}
 }
 
-func escKey() tea.KeyMsg {
-	return tea.KeyMsg{Type: tea.KeyEsc}
+func escKey() tea.KeyPressMsg {
+	return tea.KeyPressMsg{Code: tea.KeyEscape}
 }
 
 // TestIntegration_TUIModelInitAndSettingsPersistence tests TUI initialization, menu choices, and Save & Exit persistence.
@@ -98,7 +98,7 @@ func TestIntegration_TUIPowerlinePreviewAndColorLevel(t *testing.T) {
 	model := tui.NewModel(settings, configPath)
 
 	// Get view string
-	viewStr := model.View()
+	viewStr := model.View().Content
 
 	if !strings.Contains(viewStr, "--- Live Preview ---") {
 		t.Errorf("Expected View() to contain '--- Live Preview ---', got %q", viewStr)
@@ -106,7 +106,7 @@ func TestIntegration_TUIPowerlinePreviewAndColorLevel(t *testing.T) {
 
 	// Move to Powerline Settings -> Select Separator menu (cursor 0 -> down -> enter -> down x2 -> enter)
 	model = sendKeys(model, downKey(), enterKey(), downKey(), downKey(), enterKey())
-	viewSubmenu := model.View()
+	viewSubmenu := model.View().Content
 
 	if !strings.Contains(viewSubmenu, "Select Powerline Separator") && !strings.Contains(viewSubmenu, "Separators") {
 		t.Errorf("Expected submenu view to contain separator selection title, got %q", viewSubmenu)
@@ -248,7 +248,7 @@ func TestIntegration_TUIWidgetLayoutEditingAndPersistence(t *testing.T) {
 		model,
 		enterKey(),
 		enterKey(),
-		tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("a")},
+		tea.KeyPressMsg{Code: 'a', Text: "a"},
 		enterKey(),
 		escKey(),
 		escKey(),

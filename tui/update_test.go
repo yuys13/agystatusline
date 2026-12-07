@@ -8,11 +8,23 @@ import (
 	"path/filepath"
 	"strings"
 
-	tea "github.com/charmbracelet/bubbletea"
+	tea "charm.land/bubbletea/v2"
 	"github.com/yuys13/agystatusline/renderer"
 	"github.com/yuys13/agystatusline/types"
 	"github.com/yuys13/agystatusline/widgets"
 )
+
+func keyRune(r rune) tea.KeyPressMsg {
+	return tea.KeyPressMsg{Code: r, Text: string(r)}
+}
+
+func keyCode(code rune) tea.KeyPressMsg {
+	return tea.KeyPressMsg{Code: code}
+}
+
+func keyCtrl(r rune) tea.KeyPressMsg {
+	return tea.KeyPressMsg{Code: r, Mod: tea.ModCtrl}
+}
 
 func TestInsertWidget(t *testing.T) {
 	tests := []struct {
@@ -106,25 +118,25 @@ func TestTUI_UpdateQuit(t *testing.T) {
 	tests := []struct {
 		name         string
 		activeMenu   string
-		keyMsg       tea.KeyMsg
+		keyMsg       tea.KeyPressMsg
 		wantQuitting bool
 	}{
 		{
 			name:         "Press 'q' on main menu exits",
 			activeMenu:   "main",
-			keyMsg:       tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("q")},
+			keyMsg:       keyRune('q'),
 			wantQuitting: true,
 		},
 		{
 			name:         "Press 'q' on lines menu does NOT exit",
 			activeMenu:   "lines",
-			keyMsg:       tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("q")},
+			keyMsg:       keyRune('q'),
 			wantQuitting: false,
 		},
 		{
 			name:         "Press 'ctrl+c' on lines menu exits",
 			activeMenu:   "lines",
-			keyMsg:       tea.KeyMsg{Type: tea.KeyCtrlC},
+			keyMsg:       keyCtrl('c'),
 			wantQuitting: true,
 		},
 	}
@@ -148,7 +160,7 @@ func TestTUI_NavigateToLines(t *testing.T) {
 
 	// Set cursor to 0 ("Edit Lines" or replacement for Toggle Minimalist Mode)
 	m.cursor = 0
-	msg := tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("\n")} // Enter key
+	msg := keyCode(tea.KeyEnter) // Enter key
 	updatedModel, _ := m.Update(msg)
 	newModel := updatedModel.(Model)
 
@@ -168,7 +180,7 @@ func TestTUI_LinesOperations(t *testing.T) {
 		m.activeMenu = "lines"
 		m.cursor = 0
 
-		msg := tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("a")}
+		msg := keyRune('a')
 		updatedModel, _ := m.Update(msg)
 		newModel := updatedModel.(Model)
 
@@ -188,7 +200,7 @@ func TestTUI_LinesOperations(t *testing.T) {
 		m.activeMenu = "lines"
 		m.cursor = initialLinesCount - 1
 
-		msg := tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("d")}
+		msg := keyRune('d')
 		updatedModel, _ := m.Update(msg)
 		newModel := updatedModel.(Model)
 
@@ -209,7 +221,7 @@ func TestTUI_LinesOperations(t *testing.T) {
 		m.activeMenu = "lines"
 		m.cursor = 0
 
-		msg := tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("d")}
+		msg := keyRune('d')
 		updatedModel, _ := m.Update(msg)
 		newModel := updatedModel.(Model)
 
@@ -229,14 +241,14 @@ func TestTUI_LinesOperations(t *testing.T) {
 		m.cursor = 1
 
 		// Switch to move mode ("m")
-		updatedModel, _ := m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("m")})
+		updatedModel, _ := m.Update(keyRune('m'))
 		newModel := updatedModel.(Model)
 		if !newModel.moveMode {
 			t.Fatalf("Expected moveMode to be true")
 		}
 
 		// Move up (swap line 1 and line 0)
-		updatedModel, _ = newModel.Update(tea.KeyMsg{Type: tea.KeyUp})
+		updatedModel, _ = newModel.Update(keyCode(tea.KeyUp))
 		newModel = updatedModel.(Model)
 
 		if len(newModel.settings.Lines[0]) != 0 {
@@ -250,7 +262,7 @@ func TestTUI_LinesOperations(t *testing.T) {
 		}
 
 		// Toggle moveMode off using Enter
-		updatedModel, _ = newModel.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("\n")})
+		updatedModel, _ = newModel.Update(keyCode(tea.KeyEnter))
 		newModel = updatedModel.(Model)
 		if newModel.moveMode {
 			t.Errorf("Expected moveMode to be false after pressing Enter")
@@ -264,7 +276,7 @@ func TestTUI_LinesOperations(t *testing.T) {
 		m.activeMenu = "lines"
 		m.cursor = 1
 
-		updatedModel, _ := m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("\n")})
+		updatedModel, _ := m.Update(keyCode(tea.KeyEnter))
 		newModel := updatedModel.(Model)
 		if newModel.activeMenu != "items" {
 			t.Errorf("Expected activeMenu to transition to 'items', got %q", newModel.activeMenu)
@@ -279,7 +291,7 @@ func TestTUI_LinesOperations(t *testing.T) {
 		m := NewModel(settings, "/tmp/settings.toml")
 		m.activeMenu = "lines"
 
-		updatedModel, _ := m.Update(tea.KeyMsg{Type: tea.KeyEsc})
+		updatedModel, _ := m.Update(keyCode(tea.KeyEscape))
 		newModel := updatedModel.(Model)
 		if newModel.activeMenu != "main" {
 			t.Errorf("Expected activeMenu to go back to 'main', got %q", newModel.activeMenu)
@@ -305,7 +317,7 @@ func TestTUI_ItemsOperations(t *testing.T) {
 		m.selectedLine = 0
 		m.cursor = 1 // Pointing to sandbox
 
-		msg := tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("d")}
+		msg := keyRune('d')
 		updatedModel, _ := m.Update(msg)
 		newModel := updatedModel.(Model)
 
@@ -323,14 +335,14 @@ func TestTUI_ItemsOperations(t *testing.T) {
 		m.selectedLine = 0
 		m.cursor = 0 // Pointing to model
 
-		updatedModel, _ := m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("m")})
+		updatedModel, _ := m.Update(keyRune('m'))
 		newModel := updatedModel.(Model)
 		if !newModel.moveMode {
 			t.Fatalf("Expected moveMode to be true")
 		}
 
 		// Move down (swap index 0 and 1)
-		downMsg := tea.KeyMsg{Type: tea.KeyDown}
+		downMsg := keyCode(tea.KeyDown)
 		updatedModel, _ = newModel.Update(downMsg)
 		newModel = updatedModel.(Model)
 
@@ -351,7 +363,7 @@ func TestTUI_ItemsOperations(t *testing.T) {
 		m.selectedLine = 0
 		m.moveMode = false
 
-		updatedModel, _ := m.Update(tea.KeyMsg{Type: tea.KeyEsc})
+		updatedModel, _ := m.Update(keyCode(tea.KeyEscape))
 		newModel := updatedModel.(Model)
 		if newModel.activeMenu != "lines" {
 			t.Errorf("Expected activeMenu to go back to 'lines', got %q", newModel.activeMenu)
@@ -370,7 +382,7 @@ func TestTUI_AddWidget(t *testing.T) {
 		m.selectedLine = 0
 		m.cursor = 1
 
-		msg := tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("a")}
+		msg := keyRune('a')
 		updatedModel, _ := m.Update(msg)
 		newModel := updatedModel.(Model)
 
@@ -395,7 +407,7 @@ func TestTUI_AddWidget(t *testing.T) {
 		m.cursor = 2 // context-bar
 
 		// Press Enter to add
-		updatedModel, _ := m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("\n")})
+		updatedModel, _ := m.Update(keyCode(tea.KeyEnter))
 		newModel := updatedModel.(Model)
 
 		if newModel.activeMenu != "items" {
@@ -423,7 +435,7 @@ func TestTUI_AddQuotaBarWidgets(t *testing.T) {
 		m.selectedLine = 0
 		m.cursor = 0
 
-		msg := tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("a")}
+		msg := keyRune('a')
 		updatedModel, _ := m.Update(msg)
 		newModel := updatedModel.(Model)
 
@@ -469,7 +481,7 @@ func TestTUI_AddQuotaBarWidgets(t *testing.T) {
 		m.itemIndex = 0
 		m.cursor = targetBarIdx
 
-		updatedModel, _ := m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("\n")})
+		updatedModel, _ := m.Update(keyCode(tea.KeyEnter))
 		finalBarModel := updatedModel.(Model)
 
 		if finalBarModel.activeMenu != "items" {
@@ -490,7 +502,7 @@ func TestTUI_PowerlineSeparator_Navigation(t *testing.T) {
 	m.activeMenu = "powerline"
 	m.cursor = 2 // Powerline Separator option
 
-	keyMsg := tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("\n")}
+	keyMsg := keyCode(tea.KeyEnter)
 	updatedModel, _ := m.Update(keyMsg)
 	newModel := updatedModel.(Model)
 
@@ -508,7 +520,7 @@ func TestTUI_PowerlineSubmenu(t *testing.T) {
 	t.Run("NavigateToSubmenu", func(t *testing.T) {
 		m := NewModel(settings, "/tmp/settings.toml")
 		m.cursor = 1 // Powerline Settings
-		updatedModel, _ := m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("\n")})
+		updatedModel, _ := m.Update(keyCode(tea.KeyEnter))
 		mPowerline := updatedModel.(Model)
 
 		if mPowerline.activeMenu != "powerline" {
@@ -524,7 +536,7 @@ func TestTUI_PowerlineSubmenu(t *testing.T) {
 		m.activeMenu = "powerline"
 		m.cursor = 0
 
-		updatedModel, _ := m.Update(tea.KeyMsg{Type: tea.KeyEsc})
+		updatedModel, _ := m.Update(keyCode(tea.KeyEscape))
 		mMain := updatedModel.(Model)
 		if mMain.activeMenu != "main" {
 			t.Errorf("Expected activeMenu to return to 'main' on Esc, got %q", mMain.activeMenu)
@@ -540,7 +552,7 @@ func TestTUI_PowerlineSubmenu(t *testing.T) {
 		m.cursor = 0
 		initialEnabled := m.settings.Powerline.Enabled
 
-		updatedModel, _ := m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("\n")})
+		updatedModel, _ := m.Update(keyCode(tea.KeyEnter))
 		mToggle := updatedModel.(Model)
 		if mToggle.settings.Powerline.Enabled != !initialEnabled {
 			t.Errorf("Expected Powerline.Enabled to toggle from %v to %v", initialEnabled, !initialEnabled)
@@ -552,7 +564,7 @@ func TestTUI_PowerlineSubmenu(t *testing.T) {
 		m.activeMenu = "powerline"
 		m.cursor = 5 // "Back to Main Menu"
 
-		updatedModel, _ := m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("\n")})
+		updatedModel, _ := m.Update(keyCode(tea.KeyEnter))
 		mBack := updatedModel.(Model)
 		if mBack.activeMenu != "main" {
 			t.Errorf("Expected activeMenu to return to 'main' on 'Back to Main Menu', got %q", mBack.activeMenu)
@@ -566,7 +578,7 @@ func TestTUI_PowerlineSubmenu(t *testing.T) {
 		m := NewModel(settings, "/tmp/settings.toml")
 		m.activeMenu = "powerline"
 
-		viewStr := m.View()
+		viewStr := m.View().Content
 		if !strings.Contains(viewStr, "Powerline Settings") || !strings.Contains(viewStr, "Toggle Powerline Mode") {
 			t.Errorf("Expected viewPowerline output to contain Powerline Settings menu title and items, got:\n%s", viewStr)
 		}
@@ -578,24 +590,24 @@ func TestTUI_PowerlineSubmenu(t *testing.T) {
 
 		// Upper boundary at 0 with Up and 'k'
 		m.cursor = 0
-		updatedModel, _ := m.Update(tea.KeyMsg{Type: tea.KeyUp})
+		updatedModel, _ := m.Update(keyCode(tea.KeyUp))
 		if updatedModel.(Model).cursor != 0 {
 			t.Errorf("Expected cursor to remain 0 on Up at upper bound, got %d", updatedModel.(Model).cursor)
 		}
 
-		updatedModel, _ = m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("k")})
+		updatedModel, _ = m.Update(keyRune('k'))
 		if updatedModel.(Model).cursor != 0 {
 			t.Errorf("Expected cursor to remain 0 on 'k' at upper bound, got %d", updatedModel.(Model).cursor)
 		}
 
 		// Down navigation with Down and 'j'
-		updatedModel, _ = m.Update(tea.KeyMsg{Type: tea.KeyDown})
+		updatedModel, _ = m.Update(keyCode(tea.KeyDown))
 		mNav := updatedModel.(Model)
 		if mNav.cursor != 1 {
 			t.Errorf("Expected cursor to move to 1 on Down key, got %d", mNav.cursor)
 		}
 
-		updatedModel, _ = mNav.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("j")})
+		updatedModel, _ = mNav.Update(keyRune('j'))
 		mNav = updatedModel.(Model)
 		if mNav.cursor != 2 {
 			t.Errorf("Expected cursor to move to 2 on 'j' key, got %d", mNav.cursor)
@@ -603,12 +615,12 @@ func TestTUI_PowerlineSubmenu(t *testing.T) {
 
 		// Lower boundary at 5 with Down and 'j'
 		mNav.cursor = 5
-		updatedModel, _ = mNav.Update(tea.KeyMsg{Type: tea.KeyDown})
+		updatedModel, _ = mNav.Update(keyCode(tea.KeyDown))
 		if updatedModel.(Model).cursor != 5 {
 			t.Errorf("Expected cursor to remain 5 on Down at lower bound, got %d", updatedModel.(Model).cursor)
 		}
 
-		updatedModel, _ = mNav.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("j")})
+		updatedModel, _ = mNav.Update(keyRune('j'))
 		if updatedModel.(Model).cursor != 5 {
 			t.Errorf("Expected cursor to remain 5 on 'j' at lower bound, got %d", updatedModel.(Model).cursor)
 		}
@@ -625,7 +637,7 @@ func TestTUI_SelectThemeMenu(t *testing.T) {
 		m.activeMenu = "powerline"
 		m.cursor = 1 // Select Powerline Theme
 
-		updatedModel, _ := m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("\n")})
+		updatedModel, _ := m.Update(keyCode(tea.KeyEnter))
 		mTheme := updatedModel.(Model)
 
 		if mTheme.activeMenu != "select_theme" {
@@ -636,7 +648,7 @@ func TestTUI_SelectThemeMenu(t *testing.T) {
 		}
 
 		// Move cursor down (nord -> nord-aurora)
-		updatedModel, _ = mTheme.Update(tea.KeyMsg{Type: tea.KeyDown})
+		updatedModel, _ = mTheme.Update(keyCode(tea.KeyDown))
 		mTheme = updatedModel.(Model)
 		if mTheme.cursor != 1 {
 			t.Errorf("Expected cursor to move to 1, got %d", mTheme.cursor)
@@ -647,12 +659,12 @@ func TestTUI_SelectThemeMenu(t *testing.T) {
 		mTheme0 := NewModel(settings, "/tmp/settings.toml")
 		mTheme0.activeMenu = "select_theme"
 		mTheme0.cursor = 0
-		viewNord := mTheme0.View()
+		viewNord := mTheme0.View().Content
 
 		mTheme1 := NewModel(settings, "/tmp/settings.toml")
 		mTheme1.activeMenu = "select_theme"
 		mTheme1.cursor = 1
-		viewNordAurora := mTheme1.View()
+		viewNordAurora := mTheme1.View().Content
 
 		linesNord := strings.Split(viewNord, "\n")
 		linesNordAurora := strings.Split(viewNordAurora, "\n")
@@ -673,7 +685,7 @@ func TestTUI_SelectThemeMenu(t *testing.T) {
 		m.activeMenu = "select_theme"
 		m.cursor = 1 // nord-aurora
 
-		updatedModel, _ := m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("\n")})
+		updatedModel, _ := m.Update(keyCode(tea.KeyEnter))
 		mConfirmed := updatedModel.(Model)
 
 		if mConfirmed.activeMenu != "powerline" {
@@ -695,7 +707,7 @@ func TestTUI_SelectThemeMenu(t *testing.T) {
 		m.activeMenu = "select_theme"
 		m.cursor = 1 // nord-aurora
 
-		updatedModel, _ := m.Update(tea.KeyMsg{Type: tea.KeyEsc})
+		updatedModel, _ := m.Update(keyCode(tea.KeyEscape))
 		mCancelled := updatedModel.(Model)
 
 		if mCancelled.activeMenu != "powerline" {
@@ -720,7 +732,7 @@ func TestTUI_SelectSeparatorMenu(t *testing.T) {
 		m.activeMenu = "powerline"
 		m.cursor = 2 // Select Powerline Separator
 
-		updatedModel, _ := m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("\n")})
+		updatedModel, _ := m.Update(keyCode(tea.KeyEnter))
 		mSep := updatedModel.(Model)
 
 		if mSep.activeMenu != "select_separator" {
@@ -731,7 +743,7 @@ func TestTUI_SelectSeparatorMenu(t *testing.T) {
 		}
 
 		// Move cursor down (Arrow -> Round, index 2)
-		updatedModel, _ = mSep.Update(tea.KeyMsg{Type: tea.KeyDown})
+		updatedModel, _ = mSep.Update(keyCode(tea.KeyDown))
 		mSep = updatedModel.(Model)
 		if mSep.cursor != 2 {
 			t.Errorf("Expected cursor to move to 2, got %d", mSep.cursor)
@@ -743,7 +755,7 @@ func TestTUI_SelectSeparatorMenu(t *testing.T) {
 		m.activeMenu = "select_separator"
 		m.cursor = 2
 
-		viewSepSelected := m.View()
+		viewSepSelected := m.View().Content
 		if !strings.Contains(viewSepSelected, "Select Powerline Separator") {
 			t.Errorf("Expected viewSelectSeparator to render title 'Select Powerline Separator', got:\n%s", viewSepSelected)
 		}
@@ -754,7 +766,7 @@ func TestTUI_SelectSeparatorMenu(t *testing.T) {
 		m.activeMenu = "select_separator"
 		m.cursor = 2 // Round
 
-		updatedModel, _ := m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("\n")})
+		updatedModel, _ := m.Update(keyCode(tea.KeyEnter))
 		mConfirmed := updatedModel.(Model)
 
 		if mConfirmed.activeMenu != "powerline" {
@@ -770,7 +782,7 @@ func TestTUI_SelectSeparatorMenu(t *testing.T) {
 		m.activeMenu = "select_separator"
 		m.cursor = 2 // Round
 
-		updatedModel, _ := m.Update(tea.KeyMsg{Type: tea.KeyEsc})
+		updatedModel, _ := m.Update(keyCode(tea.KeyEscape))
 		mCancelled := updatedModel.(Model)
 
 		if mCancelled.activeMenu != "powerline" {
@@ -792,14 +804,14 @@ func TestTUI_SelectStartCapMenu(t *testing.T) {
 		m.activeMenu = "powerline"
 		m.cursor = 3 // Select Powerline Start Cap
 
-		updatedModel, _ := m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("\n")})
+		updatedModel, _ := m.Update(keyCode(tea.KeyEnter))
 		mCap := updatedModel.(Model)
 
 		if mCap.activeMenu != "select_start_cap" {
 			t.Fatalf("Expected activeMenu to transition to 'select_start_cap', got %q", mCap.activeMenu)
 		}
 
-		updatedModel, _ = mCap.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("\n")})
+		updatedModel, _ = mCap.Update(keyCode(tea.KeyEnter))
 		mConfirmed := updatedModel.(Model)
 
 		if mConfirmed.activeMenu != "powerline" {
@@ -815,7 +827,7 @@ func TestTUI_SelectStartCapMenu(t *testing.T) {
 		m.activeMenu = "select_start_cap"
 		m.cursor = 1
 
-		updatedModel, _ := m.Update(tea.KeyMsg{Type: tea.KeyEsc})
+		updatedModel, _ := m.Update(keyCode(tea.KeyEscape))
 		mCancelled := updatedModel.(Model)
 
 		if mCancelled.activeMenu != "powerline" {
@@ -837,14 +849,14 @@ func TestTUI_SelectEndCapMenu(t *testing.T) {
 		m.activeMenu = "powerline"
 		m.cursor = 4 // Select Powerline End Cap
 
-		updatedModel, _ := m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("\n")})
+		updatedModel, _ := m.Update(keyCode(tea.KeyEnter))
 		mCap := updatedModel.(Model)
 
 		if mCap.activeMenu != "select_end_cap" {
 			t.Fatalf("Expected activeMenu to transition to 'select_end_cap', got %q", mCap.activeMenu)
 		}
 
-		updatedModel, _ = mCap.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("\n")})
+		updatedModel, _ = mCap.Update(keyCode(tea.KeyEnter))
 		mConfirmed := updatedModel.(Model)
 
 		if mConfirmed.activeMenu != "powerline" {
@@ -860,7 +872,7 @@ func TestTUI_SelectEndCapMenu(t *testing.T) {
 		m.activeMenu = "select_end_cap"
 		m.cursor = 1
 
-		updatedModel, _ := m.Update(tea.KeyMsg{Type: tea.KeyEsc})
+		updatedModel, _ := m.Update(keyCode(tea.KeyEscape))
 		mCancelled := updatedModel.(Model)
 
 		if mCancelled.activeMenu != "powerline" {
@@ -887,7 +899,7 @@ func TestTUI_SelectColorLevel(t *testing.T) {
 	t.Run("OpenColorLevelMenu", func(t *testing.T) {
 		m := NewModel(settings, "/tmp/settings.toml")
 		m.cursor = 2 // Select Color Level
-		msgEnter := tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("\n")}
+		msgEnter := keyCode(tea.KeyEnter)
 		updatedModel, _ := m.Update(msgEnter)
 		mSelect := updatedModel.(Model)
 
@@ -904,7 +916,7 @@ func TestTUI_SelectColorLevel(t *testing.T) {
 		m.activeMenu = "select_color_level"
 		m.cursor = 2 // Truecolor (24-bit)
 
-		msgEnter := tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("\n")}
+		msgEnter := keyCode(tea.KeyEnter)
 		updatedModel, _ := m.Update(msgEnter)
 		mSelected := updatedModel.(Model)
 
@@ -927,7 +939,7 @@ func TestTUI_SelectColorLevel(t *testing.T) {
 		m.activeMenu = "select_color_level"
 		m.cursor = 0 // ANSI 16 colors
 
-		updatedModel, _ := m.Update(tea.KeyMsg{Type: tea.KeyEsc})
+		updatedModel, _ := m.Update(keyCode(tea.KeyEscape))
 		mCancelled := updatedModel.(Model)
 
 		if mCancelled.activeMenu != "main" {
@@ -943,7 +955,7 @@ func TestTUI_SelectColorLevel(t *testing.T) {
 		m.activeMenu = "select_color_level"
 		m.cursor = 0 // ANSI 16 colors (should trigger 16-color rendering in preview)
 
-		viewStr := m.View()
+		viewStr := m.View().Content
 		if viewStr == "" {
 			t.Errorf("Expected non-empty view string")
 		}
@@ -980,7 +992,7 @@ func TestTUI_WidgetSliceCorruption(t *testing.T) {
 	}
 
 	// Trigger preview render (which calls View and performs a temporary insert)
-	_ = m.View()
+	_ = m.View().Content
 
 	// Verify that the original settings line was not mutated by the preview logic
 	if len(m.settings.Lines[0]) != 3 {
@@ -994,7 +1006,7 @@ func TestTUI_WidgetSliceCorruption(t *testing.T) {
 	}
 
 	// --- Test 2: Actually adding the widget should correctly insert it without corruption ---
-	enterMsg := tea.KeyMsg{Type: tea.KeyEnter}
+	enterMsg := keyCode(tea.KeyEnter)
 	updatedModel, _ := m.Update(enterMsg)
 	newModel := updatedModel.(Model)
 
@@ -1037,7 +1049,7 @@ func TestTUI_InitAndMainChoices(t *testing.T) {
 		tempDir := t.TempDir()
 		m.configPath = filepath.Join(tempDir, "settings.toml")
 
-		updatedModel, quitCmd := m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("\n")})
+		updatedModel, quitCmd := m.Update(keyCode(tea.KeyEnter))
 		mSave := updatedModel.(Model)
 		if !mSave.saved {
 			t.Errorf("Expected saved to be true after selecting Save & Exit")
@@ -1055,7 +1067,7 @@ func TestTUI_InitAndMainChoices(t *testing.T) {
 		m.cursor = 4 // Discard & Exit
 		m.saved = false
 
-		updatedModel, quitCmd := m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("\n")})
+		updatedModel, quitCmd := m.Update(keyCode(tea.KeyEnter))
 		mDiscard := updatedModel.(Model)
 		if mDiscard.saved {
 			t.Errorf("Expected saved to be false after selecting Discard & Exit")
@@ -1075,31 +1087,31 @@ func TestTUI_UpdateMain_CursorNavigation(t *testing.T) {
 	tests := []struct {
 		name        string
 		initialCur  int
-		key         tea.KeyMsg
+		key         tea.KeyPressMsg
 		expectedCur int
 	}{
 		{
 			name:        "Up key at upper bound (cursor 0)",
 			initialCur:  0,
-			key:         tea.KeyMsg{Type: tea.KeyUp},
+			key:         keyCode(tea.KeyUp),
 			expectedCur: 0,
 		},
 		{
 			name:        "k key at upper bound (cursor 0)",
 			initialCur:  0,
-			key:         tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("k")},
+			key:         keyRune('k'),
 			expectedCur: 0,
 		},
 		{
 			name:        "Down key at lower bound (cursor 4)",
 			initialCur:  4,
-			key:         tea.KeyMsg{Type: tea.KeyDown},
+			key:         keyCode(tea.KeyDown),
 			expectedCur: 4,
 		},
 		{
 			name:        "j key at lower bound (cursor 4)",
 			initialCur:  4,
-			key:         tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("j")},
+			key:         keyRune('j'),
 			expectedCur: 4,
 		},
 	}
@@ -1122,7 +1134,7 @@ func TestTUI_UpdateMain_SubmenuNavigation(t *testing.T) {
 	m := NewModel(settings, "/tmp/settings.toml")
 	m.cursor = 1
 
-	updatedModel, _ := m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("\n")})
+	updatedModel, _ := m.Update(keyCode(tea.KeyEnter))
 	mSubmenu := updatedModel.(Model)
 	if mSubmenu.activeMenu != "powerline" {
 		t.Errorf("Expected activeMenu to be 'powerline', got %q", mSubmenu.activeMenu)
@@ -1141,7 +1153,7 @@ func TestTUI_UpdateMain_SaveFailure(t *testing.T) {
 	}
 	m.configPath = filepath.Join(invalidFile, "settings.toml")
 
-	updatedModel, quitCmd := m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("\n")})
+	updatedModel, quitCmd := m.Update(keyCode(tea.KeyEnter))
 	mSaveErr := updatedModel.(Model)
 	if mSaveErr.saved {
 		t.Errorf("Expected saved to be false on save error")
@@ -1169,7 +1181,7 @@ func TestTUI_UpdateMain_UnknownMenu(t *testing.T) {
 	m := NewModel(settings, "/tmp/settings.toml")
 	m.activeMenu = "unknown_menu_type"
 
-	updatedModel, cmd := m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("a")})
+	updatedModel, cmd := m.Update(keyRune('a'))
 	mResult := updatedModel.(Model)
 	if mResult.activeMenu != "unknown_menu_type" {
 		t.Errorf("Expected activeMenu to remain 'unknown_menu_type', got %q", mResult.activeMenu)
@@ -1187,7 +1199,7 @@ func TestTUI_UpdateLines_BoundaryAndMoveMode(t *testing.T) {
 	// 1. Move up boundary in moveMode (cursor == 0)
 	m.cursor = 0
 	m.moveMode = true
-	updatedModel, _ := m.Update(tea.KeyMsg{Type: tea.KeyUp})
+	updatedModel, _ := m.Update(keyCode(tea.KeyUp))
 	mResult := updatedModel.(Model)
 	if mResult.cursor != 0 {
 		t.Errorf("Expected cursor to remain 0 when moving up in moveMode at top, got %d", mResult.cursor)
@@ -1201,12 +1213,12 @@ func TestTUI_UpdateLines_BoundaryAndMoveMode(t *testing.T) {
 	mSingle.cursor = 0
 	mSingle.moveMode = true
 
-	updatedModel, _ = mSingle.Update(tea.KeyMsg{Type: tea.KeyUp})
+	updatedModel, _ = mSingle.Update(keyCode(tea.KeyUp))
 	if updatedModel.(Model).cursor != 0 {
 		t.Errorf("Expected cursor to remain 0 for single line move up")
 	}
 
-	updatedModel, _ = mSingle.Update(tea.KeyMsg{Type: tea.KeyDown})
+	updatedModel, _ = mSingle.Update(keyCode(tea.KeyDown))
 	if updatedModel.(Model).cursor != 0 {
 		t.Errorf("Expected cursor to remain 0 for single line move down")
 	}
@@ -1214,7 +1226,7 @@ func TestTUI_UpdateLines_BoundaryAndMoveMode(t *testing.T) {
 	// 3. Move up boundary when moveMode == false (cursor == 0)
 	m.moveMode = false
 	m.cursor = 0
-	updatedModel, _ = m.Update(tea.KeyMsg{Type: tea.KeyUp})
+	updatedModel, _ = m.Update(keyCode(tea.KeyUp))
 	if updatedModel.(Model).cursor != 0 {
 		t.Errorf("Expected cursor to remain 0 when moveMode=false at top")
 	}
@@ -1223,7 +1235,7 @@ func TestTUI_UpdateLines_BoundaryAndMoveMode(t *testing.T) {
 	linesCount := len(m.settings.Lines)
 	m.cursor = linesCount - 1
 	m.moveMode = true
-	updatedModel, _ = m.Update(tea.KeyMsg{Type: tea.KeyDown})
+	updatedModel, _ = m.Update(keyCode(tea.KeyDown))
 	if updatedModel.(Model).cursor != linesCount-1 {
 		t.Errorf("Expected cursor to remain %d when moving down in moveMode at bottom", linesCount-1)
 	}
@@ -1231,7 +1243,7 @@ func TestTUI_UpdateLines_BoundaryAndMoveMode(t *testing.T) {
 	// 5. Move down boundary when moveMode == false (cursor == len(lines)-1)
 	m.moveMode = false
 	m.cursor = linesCount - 1
-	updatedModel, _ = m.Update(tea.KeyMsg{Type: tea.KeyDown})
+	updatedModel, _ = m.Update(keyCode(tea.KeyDown))
 	if updatedModel.(Model).cursor != linesCount-1 {
 		t.Errorf("Expected cursor to remain %d when moveMode=false at bottom", linesCount-1)
 	}
@@ -1246,7 +1258,7 @@ func TestTUI_UpdateLines_BoundaryAndMoveMode(t *testing.T) {
 	mMulti.activeMenu = "lines"
 	mMulti.cursor = 0
 	mMulti.moveMode = true
-	updatedModel, _ = mMulti.Update(tea.KeyMsg{Type: tea.KeyDown})
+	updatedModel, _ = mMulti.Update(keyCode(tea.KeyDown))
 	mSwapped := updatedModel.(Model)
 	if mSwapped.cursor != 1 {
 		t.Errorf("Expected cursor to move to 1 after moving line down in moveMode, got %d", mSwapped.cursor)
@@ -1254,7 +1266,7 @@ func TestTUI_UpdateLines_BoundaryAndMoveMode(t *testing.T) {
 
 	// 7. Reset moveMode via Esc key
 	m.moveMode = true
-	updatedModel, _ = m.Update(tea.KeyMsg{Type: tea.KeyEsc})
+	updatedModel, _ = m.Update(keyCode(tea.KeyEscape))
 	mEsc := updatedModel.(Model)
 	if mEsc.moveMode {
 		t.Errorf("Expected moveMode to be false after pressing Esc")
@@ -1278,7 +1290,7 @@ func TestTUI_UpdateItems_BoundaryAndMoveMode(t *testing.T) {
 	// 1. Move up boundary in moveMode (cursor == 0)
 	m.cursor = 0
 	m.moveMode = true
-	updatedModel, _ := m.Update(tea.KeyMsg{Type: tea.KeyUp})
+	updatedModel, _ := m.Update(keyCode(tea.KeyUp))
 	if updatedModel.(Model).cursor != 0 {
 		t.Errorf("Expected cursor to remain 0 when moving item up at top")
 	}
@@ -1286,7 +1298,7 @@ func TestTUI_UpdateItems_BoundaryAndMoveMode(t *testing.T) {
 	// Move up swap in moveMode (valid swap when cursor == 1)
 	m.cursor = 1
 	m.moveMode = true
-	updatedModel, _ = m.Update(tea.KeyMsg{Type: tea.KeyUp})
+	updatedModel, _ = m.Update(keyCode(tea.KeyUp))
 	mItemSwapped := updatedModel.(Model)
 	if mItemSwapped.cursor != 0 {
 		t.Errorf("Expected cursor to follow item up to 0, got %d", mItemSwapped.cursor)
@@ -1297,14 +1309,14 @@ func TestTUI_UpdateItems_BoundaryAndMoveMode(t *testing.T) {
 
 	// Reset moveMode in items menu using Esc key
 	m.moveMode = true
-	updatedModel, _ = m.Update(tea.KeyMsg{Type: tea.KeyEsc})
+	updatedModel, _ = m.Update(keyCode(tea.KeyEscape))
 	if updatedModel.(Model).moveMode {
 		t.Errorf("Expected Esc key to reset moveMode to false in items menu")
 	}
 
 	// 2. Move up boundary when moveMode == false (cursor == 0)
 	m.moveMode = false
-	updatedModel, _ = m.Update(tea.KeyMsg{Type: tea.KeyUp})
+	updatedModel, _ = m.Update(keyCode(tea.KeyUp))
 	if updatedModel.(Model).cursor != 0 {
 		t.Errorf("Expected cursor to remain 0 when moveMode=false at top")
 	}
@@ -1312,21 +1324,21 @@ func TestTUI_UpdateItems_BoundaryAndMoveMode(t *testing.T) {
 	// 3. Move down boundary in moveMode (cursor == len(widgets)-1)
 	m.cursor = 2
 	m.moveMode = true
-	updatedModel, _ = m.Update(tea.KeyMsg{Type: tea.KeyDown})
+	updatedModel, _ = m.Update(keyCode(tea.KeyDown))
 	if updatedModel.(Model).cursor != 2 {
 		t.Errorf("Expected cursor to remain 2 when moving item down at bottom")
 	}
 
 	// 4. Move down boundary when moveMode == false (cursor == len(widgets)-1)
 	m.moveMode = false
-	updatedModel, _ = m.Update(tea.KeyMsg{Type: tea.KeyDown})
+	updatedModel, _ = m.Update(keyCode(tea.KeyDown))
 	if updatedModel.(Model).cursor != 2 {
 		t.Errorf("Expected cursor to remain 2 when moveMode=false at bottom")
 	}
 
 	// 5. Delete last widget ('d') and test cursor clamping (m.cursor >= len)
 	m.cursor = 2 // pointing to sandbox (last item)
-	updatedModel, _ = m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("d")})
+	updatedModel, _ = m.Update(keyRune('d'))
 	mDeleted := updatedModel.(Model)
 	if len(mDeleted.settings.Lines[0]) != 2 {
 		t.Fatalf("Expected 2 widgets remaining, got %d", len(mDeleted.settings.Lines[0]))
@@ -1343,7 +1355,7 @@ func TestTUI_UpdateItems_BoundaryAndMoveMode(t *testing.T) {
 	mSingle.selectedLine = 0
 	mSingle.cursor = 0
 
-	updatedModel, _ = mSingle.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("d")})
+	updatedModel, _ = mSingle.Update(keyRune('d'))
 	mEmpty := updatedModel.(Model)
 	if len(mEmpty.settings.Lines[0]) != 0 {
 		t.Fatalf("Expected 0 widgets remaining, got %d", len(mEmpty.settings.Lines[0]))
@@ -1355,14 +1367,14 @@ func TestTUI_UpdateItems_BoundaryAndMoveMode(t *testing.T) {
 	// 7. Toggle moveMode off via 'm' key
 	m.moveMode = true
 	m.cursor = 0
-	updatedModel, _ = m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("m")})
+	updatedModel, _ = m.Update(keyRune('m'))
 	if updatedModel.(Model).moveMode {
 		t.Errorf("Expected 'm' key to toggle moveMode off when moveMode=true")
 	}
 
 	// 8. Toggle moveMode off via Enter key
 	m.moveMode = true
-	updatedModel, _ = m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("\n")})
+	updatedModel, _ = m.Update(keyCode(tea.KeyEnter))
 	if updatedModel.(Model).moveMode {
 		t.Errorf("Expected Enter key to toggle moveMode off when moveMode=true")
 	}
@@ -1372,31 +1384,31 @@ func TestTUI_UpdateAddWidget_Navigation(t *testing.T) {
 	tests := []struct {
 		name        string
 		startCursor int
-		key         tea.KeyMsg
+		key         tea.KeyPressMsg
 		wantCursor  int
 	}{
 		{
 			name:        "up when cursor > 0 decreases cursor",
 			startCursor: 2,
-			key:         tea.KeyMsg{Type: tea.KeyUp},
+			key:         keyCode(tea.KeyUp),
 			wantCursor:  1,
 		},
 		{
 			name:        "up boundary when cursor == 0 keeps cursor at 0",
 			startCursor: 0,
-			key:         tea.KeyMsg{Type: tea.KeyUp},
+			key:         keyCode(tea.KeyUp),
 			wantCursor:  0,
 		},
 		{
 			name:        "down when cursor < len-1 increases cursor",
 			startCursor: 1,
-			key:         tea.KeyMsg{Type: tea.KeyDown},
+			key:         keyCode(tea.KeyDown),
 			wantCursor:  2,
 		},
 		{
 			name:        "down boundary when cursor == len-1 keeps cursor at bottom",
 			startCursor: len(widgetTypes) - 1,
-			key:         tea.KeyMsg{Type: tea.KeyDown},
+			key:         keyCode(tea.KeyDown),
 			wantCursor:  len(widgetTypes) - 1,
 		},
 	}
@@ -1424,7 +1436,7 @@ func TestTUI_UpdateAddWidget_EscKey(t *testing.T) {
 	m.selectedLine = 0
 	m.itemIndex = 3
 
-	updatedModel, _ := m.Update(tea.KeyMsg{Type: tea.KeyEsc})
+	updatedModel, _ := m.Update(keyCode(tea.KeyEscape))
 	mEsc := updatedModel.(Model)
 	if mEsc.activeMenu != "items" {
 		t.Errorf("Expected activeMenu to return to 'items' on Esc, got %q", mEsc.activeMenu)
@@ -1442,7 +1454,7 @@ func TestTUI_UpdateAddWidget_EmptyLineInsertion(t *testing.T) {
 	mEmpty.selectedLine = 0
 	mEmpty.cursor = 0 // add first widget type
 
-	updatedModel, _ := mEmpty.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("\n")})
+	updatedModel, _ := mEmpty.Update(keyCode(tea.KeyEnter))
 	mAdded := updatedModel.(Model)
 	if len(mAdded.settings.Lines[0]) != 1 {
 		t.Fatalf("Expected 1 widget in empty line after insert, got %d", len(mAdded.settings.Lines[0]))
@@ -1459,16 +1471,16 @@ func TestTUI_SelectSubmenus_BoundariesAndNoneCaps(t *testing.T) {
 		m := NewModel(settings, "/tmp/settings.toml")
 		m.activeMenu = "select_theme"
 		m.cursor = 0
-		updatedModel, _ := m.Update(tea.KeyMsg{Type: tea.KeyUp})
+		updatedModel, _ := m.Update(keyCode(tea.KeyUp))
 		if updatedModel.(Model).cursor != 0 {
 			t.Errorf("Expected select_theme cursor to stay 0 on Up")
 		}
-		updatedModel, _ = m.Update(tea.KeyMsg{Type: tea.KeyDown})
+		updatedModel, _ = m.Update(keyCode(tea.KeyDown))
 		if updatedModel.(Model).cursor != 1 {
 			t.Errorf("Expected select_theme cursor to move to 1 on Down, got %d", updatedModel.(Model).cursor)
 		}
 		m.cursor = len(themesList) - 1
-		updatedModel, _ = m.Update(tea.KeyMsg{Type: tea.KeyDown})
+		updatedModel, _ = m.Update(keyCode(tea.KeyDown))
 		if updatedModel.(Model).cursor != len(themesList)-1 {
 			t.Errorf("Expected select_theme cursor to stay %d on Down at bottom", len(themesList)-1)
 		}
@@ -1478,16 +1490,16 @@ func TestTUI_SelectSubmenus_BoundariesAndNoneCaps(t *testing.T) {
 		m := NewModel(settings, "/tmp/settings.toml")
 		m.activeMenu = "select_separator"
 		m.cursor = 0
-		updatedModel, _ := m.Update(tea.KeyMsg{Type: tea.KeyUp})
+		updatedModel, _ := m.Update(keyCode(tea.KeyUp))
 		if updatedModel.(Model).cursor != 0 {
 			t.Errorf("Expected select_separator cursor to stay 0 on Up")
 		}
-		updatedModel, _ = m.Update(tea.KeyMsg{Type: tea.KeyDown})
+		updatedModel, _ = m.Update(keyCode(tea.KeyDown))
 		if updatedModel.(Model).cursor != 1 {
 			t.Errorf("Expected select_separator cursor to move to 1 on Down, got %d", updatedModel.(Model).cursor)
 		}
 		m.cursor = len(m.separators) - 1
-		updatedModel, _ = m.Update(tea.KeyMsg{Type: tea.KeyDown})
+		updatedModel, _ = m.Update(keyCode(tea.KeyDown))
 		if updatedModel.(Model).cursor != len(m.separators)-1 {
 			t.Errorf("Expected select_separator cursor to stay %d on Down at bottom", len(m.separators)-1)
 		}
@@ -1497,28 +1509,28 @@ func TestTUI_SelectSubmenus_BoundariesAndNoneCaps(t *testing.T) {
 		m := NewModel(settings, "/tmp/settings.toml")
 		m.activeMenu = "select_start_cap"
 		m.cursor = 0
-		updatedModel, _ := m.Update(tea.KeyMsg{Type: tea.KeyUp})
+		updatedModel, _ := m.Update(keyCode(tea.KeyUp))
 		if updatedModel.(Model).cursor != 0 {
 			t.Errorf("Expected select_start_cap cursor to stay 0 on Up")
 		}
-		updatedModel, _ = m.Update(tea.KeyMsg{Type: tea.KeyDown})
+		updatedModel, _ = m.Update(keyCode(tea.KeyDown))
 		if updatedModel.(Model).cursor != 1 {
 			t.Errorf("Expected select_start_cap cursor to move to 1 on Down, got %d", updatedModel.(Model).cursor)
 		}
 		m.cursor = len(m.startCaps) - 1
-		updatedModel, _ = m.Update(tea.KeyMsg{Type: tea.KeyDown})
+		updatedModel, _ = m.Update(keyCode(tea.KeyDown))
 		if updatedModel.(Model).cursor != len(m.startCaps)-1 {
 			t.Errorf("Expected select_start_cap cursor to stay %d on Down at bottom", len(m.startCaps)-1)
 		}
 
 		// Test "None" cap selection (cursor = 0, value == "")
 		m.cursor = 0 // "None" cap
-		viewNoneStart := m.View()
+		viewNoneStart := m.View().Content
 		if viewNoneStart == "" {
 			t.Errorf("Expected non-empty View string for None start cap preview")
 		}
 
-		updatedModel, _ = m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("\n")})
+		updatedModel, _ = m.Update(keyCode(tea.KeyEnter))
 		mNoneStart := updatedModel.(Model)
 		if mNoneStart.settings.Powerline.StartCaps != "" {
 			t.Errorf("Expected empty StartCaps string when selecting None, got %q", mNoneStart.settings.Powerline.StartCaps)
@@ -1529,28 +1541,28 @@ func TestTUI_SelectSubmenus_BoundariesAndNoneCaps(t *testing.T) {
 		m := NewModel(settings, "/tmp/settings.toml")
 		m.activeMenu = "select_end_cap"
 		m.cursor = 0
-		updatedModel, _ := m.Update(tea.KeyMsg{Type: tea.KeyUp})
+		updatedModel, _ := m.Update(keyCode(tea.KeyUp))
 		if updatedModel.(Model).cursor != 0 {
 			t.Errorf("Expected select_end_cap cursor to stay 0 on Up")
 		}
-		updatedModel, _ = m.Update(tea.KeyMsg{Type: tea.KeyDown})
+		updatedModel, _ = m.Update(keyCode(tea.KeyDown))
 		if updatedModel.(Model).cursor != 1 {
 			t.Errorf("Expected select_end_cap cursor to move to 1 on Down, got %d", updatedModel.(Model).cursor)
 		}
 		m.cursor = len(m.endCaps) - 1
-		updatedModel, _ = m.Update(tea.KeyMsg{Type: tea.KeyDown})
+		updatedModel, _ = m.Update(keyCode(tea.KeyDown))
 		if updatedModel.(Model).cursor != len(m.endCaps)-1 {
 			t.Errorf("Expected select_end_cap cursor to stay %d on Down at bottom", len(m.endCaps)-1)
 		}
 
 		// Test "None" cap selection (cursor = 0, value == "")
 		m.cursor = 0 // "None" cap
-		viewNoneEnd := m.View()
+		viewNoneEnd := m.View().Content
 		if viewNoneEnd == "" {
 			t.Errorf("Expected non-empty View string for None end cap preview")
 		}
 
-		updatedModel, _ = m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("\n")})
+		updatedModel, _ = m.Update(keyCode(tea.KeyEnter))
 		mNoneEnd := updatedModel.(Model)
 		if mNoneEnd.settings.Powerline.EndCaps != "" {
 			t.Errorf("Expected empty EndCaps string when selecting None, got %q", mNoneEnd.settings.Powerline.EndCaps)
@@ -1561,16 +1573,16 @@ func TestTUI_SelectSubmenus_BoundariesAndNoneCaps(t *testing.T) {
 		m := NewModel(settings, "/tmp/settings.toml")
 		m.activeMenu = "select_color_level"
 		m.cursor = 0
-		updatedModel, _ := m.Update(tea.KeyMsg{Type: tea.KeyUp})
+		updatedModel, _ := m.Update(keyCode(tea.KeyUp))
 		if updatedModel.(Model).cursor != 0 {
 			t.Errorf("Expected select_color_level cursor to stay 0 on Up")
 		}
-		updatedModel, _ = m.Update(tea.KeyMsg{Type: tea.KeyDown})
+		updatedModel, _ = m.Update(keyCode(tea.KeyDown))
 		if updatedModel.(Model).cursor != 1 {
 			t.Errorf("Expected select_color_level cursor to move to 1 on Down, got %d", updatedModel.(Model).cursor)
 		}
 		m.cursor = len(colorLevelsList) - 1
-		updatedModel, _ = m.Update(tea.KeyMsg{Type: tea.KeyDown})
+		updatedModel, _ = m.Update(keyCode(tea.KeyDown))
 		if updatedModel.(Model).cursor != len(colorLevelsList)-1 {
 			t.Errorf("Expected select_color_level cursor to stay %d on Down at bottom", len(colorLevelsList)-1)
 		}
@@ -1591,7 +1603,7 @@ func TestTUI_CorruptedConfigPrompt(t *testing.T) {
 			t.Errorf("Expected initial cursor 0, got %d", m.cursor)
 		}
 
-		viewStr := renderer.StripAnsi(m.View())
+		viewStr := renderer.StripAnsi(m.View().Content)
 		for _, want := range []string{
 			"Configuration File Corrupted",
 			configPath,
@@ -1607,7 +1619,7 @@ func TestTUI_CorruptedConfigPrompt(t *testing.T) {
 
 	tests := []struct {
 		name           string
-		keys           []tea.KeyMsg
+		keys           []tea.KeyPressMsg
 		wantActiveMenu string
 		wantCursor     int
 		wantQuitting   bool
@@ -1615,9 +1627,9 @@ func TestTUI_CorruptedConfigPrompt(t *testing.T) {
 	}{
 		{
 			name: "navigate down and up within bounds",
-			keys: []tea.KeyMsg{
-				{Type: tea.KeyDown},
-				{Type: tea.KeyDown}, // boundary at 1
+			keys: []tea.KeyPressMsg{
+				{Code: tea.KeyDown},
+				{Code: tea.KeyDown}, // boundary at 1
 			},
 			wantActiveMenu: "corrupted_config",
 			wantCursor:     1,
@@ -1625,10 +1637,10 @@ func TestTUI_CorruptedConfigPrompt(t *testing.T) {
 		},
 		{
 			name: "navigate down then up with j and k",
-			keys: []tea.KeyMsg{
-				{Type: tea.KeyRunes, Runes: []rune("j")},
-				{Type: tea.KeyRunes, Runes: []rune("k")},
-				{Type: tea.KeyUp}, // boundary at 0
+			keys: []tea.KeyPressMsg{
+				{Code: 'j', Text: "j"},
+				{Code: 'k', Text: "k"},
+				{Code: tea.KeyUp}, // boundary at 0
 			},
 			wantActiveMenu: "corrupted_config",
 			wantCursor:     0,
@@ -1636,8 +1648,8 @@ func TestTUI_CorruptedConfigPrompt(t *testing.T) {
 		},
 		{
 			name: "select Load Default Settings transitions to main menu",
-			keys: []tea.KeyMsg{
-				{Type: tea.KeyEnter},
+			keys: []tea.KeyPressMsg{
+				{Code: tea.KeyEnter},
 			},
 			wantActiveMenu: "main",
 			wantCursor:     0,
@@ -1645,9 +1657,9 @@ func TestTUI_CorruptedConfigPrompt(t *testing.T) {
 		},
 		{
 			name: "select Exit quits without saving",
-			keys: []tea.KeyMsg{
-				{Type: tea.KeyDown},
-				{Type: tea.KeyEnter},
+			keys: []tea.KeyPressMsg{
+				{Code: tea.KeyDown},
+				{Code: tea.KeyEnter},
 			},
 			wantActiveMenu: "corrupted_config",
 			wantCursor:     1,
@@ -1656,8 +1668,8 @@ func TestTUI_CorruptedConfigPrompt(t *testing.T) {
 		},
 		{
 			name: "press Esc quits without saving",
-			keys: []tea.KeyMsg{
-				{Type: tea.KeyEsc},
+			keys: []tea.KeyPressMsg{
+				{Code: tea.KeyEscape},
 			},
 			wantActiveMenu: "corrupted_config",
 			wantCursor:     0,
@@ -1666,8 +1678,8 @@ func TestTUI_CorruptedConfigPrompt(t *testing.T) {
 		},
 		{
 			name: "press q quits without saving",
-			keys: []tea.KeyMsg{
-				{Type: tea.KeyRunes, Runes: []rune("q")},
+			keys: []tea.KeyPressMsg{
+				{Code: 'q', Text: "q"},
 			},
 			wantActiveMenu: "corrupted_config",
 			wantCursor:     0,
