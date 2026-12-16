@@ -3,6 +3,7 @@ package renderer
 import (
 	"regexp"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/mattn/go-runewidth"
 )
@@ -12,7 +13,13 @@ var ansiRegexp = regexp.MustCompile(`\x1b\][0-9]*;.*?(?:\x07|\x1b\\|$)|[\x1b\x9b
 
 // StripAnsi removes ANSI escape sequences from a string.
 func StripAnsi(str string) string {
-	return ansiRegexp.ReplaceAllString(str, "")
+	for {
+		cleaned := ansiRegexp.ReplaceAllString(str, "")
+		if cleaned == str {
+			return cleaned
+		}
+		str = cleaned
+	}
 }
 
 // GetVisibleWidth returns the visible width of a string in terminal cells,
@@ -49,46 +56,35 @@ func parseEscape(text string, index int) (parsedEscape, bool) {
 	if index >= len(text) {
 		return parsedEscape{}, false
 	}
-	if text[index] != '\x1b' {
+	rest := text[index:]
+	if rest[0] != '\x1b' && !strings.HasPrefix(rest, "\u009b") {
 		return parsedEscape{}, false
 	}
-	if index+1 >= len(text) {
-		return parsedEscape{nextIndex: index + 1, sequence: text[index : index+1]}, true
+
+	loc := ansiRegexp.FindStringIndex(rest)
+	if loc == nil || loc[0] != 0 || loc[1] == 0 {
+		return parsedEscape{}, false
 	}
 
-	next := text[index+1]
-	if next == '[' { // CSI
-		for i := index + 2; i < len(text); i++ {
-			b := text[i]
-			if b >= 0x40 && b <= 0x7e {
-				end := i + 1
-				return parsedEscape{nextIndex: end, sequence: text[index:end]}, true
-			}
+	seq := rest[:loc[1]]
+	nextIdx := index + loc[1]
+
+	if strings.HasPrefix(seq, "\x1b]") {
+		if strings.HasSuffix(seq, "\x07") {
+			body := seq[2 : len(seq)-1]
+			isOsc8, isClose := isOsc8Sequence(body)
+			return parsedEscape{nextIndex: nextIdx, sequence: seq, isOsc8: isOsc8, isClose: isClose}, true
 		}
-		return parsedEscape{nextIndex: index + 1, sequence: text[index : index+1]}, true
-	}
-
-	if next == ']' { // OSC
-		for i := index + 2; i < len(text); i++ {
-			if text[i] == '\x07' {
-				end := i + 1
-				seq := text[index:end]
-				body := text[index+2 : i]
-				isOsc8, isClose := isOsc8Sequence(body)
-				return parsedEscape{nextIndex: end, sequence: seq, isOsc8: isOsc8, isClose: isClose}, true
-			}
-			if text[i] == '\x1b' && i+1 < len(text) && text[i+1] == '\\' {
-				end := i + 2
-				seq := text[index:end]
-				body := text[index+2 : i]
-				isOsc8, isClose := isOsc8Sequence(body)
-				return parsedEscape{nextIndex: end, sequence: seq, isOsc8: isOsc8, isClose: isClose}, true
-			}
+		if strings.HasSuffix(seq, "\x1b\\") {
+			body := seq[2 : len(seq)-2]
+			isOsc8, isClose := isOsc8Sequence(body)
+			return parsedEscape{nextIndex: nextIdx, sequence: seq, isOsc8: isOsc8, isClose: isClose}, true
 		}
-		return parsedEscape{nextIndex: len(text), sequence: text[index:]}, true
+		// Unterminated OSC sequence at EOF
+		return parsedEscape{nextIndex: nextIdx, sequence: seq}, true
 	}
 
-	return parsedEscape{nextIndex: index + 2, sequence: text[index : index+2]}, true
+	return parsedEscape{nextIndex: nextIdx, sequence: seq}, true
 }
 
 // TruncateStyledText truncates styled terminal text preserving ANSI sequences.
@@ -112,25 +108,17 @@ func TruncateStyledText(text string, maxWidth int) string {
 	didTruncate := false
 	osc8Opened := false
 
-	runes := []rune(text)
-	runeIndex := 0
-
-	for runeIndex < len(runes) {
-		strIdx := len(string(runes[:runeIndex]))
-		if esc, ok := parseEscape(text, strIdx); ok {
+	for idx := 0; idx < len(text); {
+		if esc, ok := parseEscape(text, idx); ok {
 			output.WriteString(esc.sequence)
 			if esc.isOsc8 {
-				if esc.isClose {
-					osc8Opened = false
-				} else {
-					osc8Opened = true
-				}
+				osc8Opened = !esc.isClose
 			}
-			runeIndex += len([]rune(esc.sequence))
+			idx = esc.nextIndex
 			continue
 		}
 
-		r := runes[runeIndex]
+		r, size := utf8.DecodeRuneInString(text[idx:])
 		width := runewidth.RuneWidth(r)
 
 		if currentWidth+width > targetWidth {
@@ -138,9 +126,9 @@ func TruncateStyledText(text string, maxWidth int) string {
 			break
 		}
 
-		output.WriteRune(r)
+		output.WriteString(text[idx : idx+size])
 		currentWidth += width
-		runeIndex++
+		idx += size
 	}
 
 	if !didTruncate {
