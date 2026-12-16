@@ -56,15 +56,22 @@
             src =
               let
                 fs = pkgs.lib.fileset;
+                lib = pkgs.lib;
+                testdataFiles = builtins.filter (
+                  path: builtins.elem "testdata" (lib.path.subpath.components (lib.path.removePrefix ./. path))
+                ) (lib.filesystem.listFilesRecursive ./.);
               in
               fs.toSource {
                 root = ./.;
-                fileset = fs.unions [
-                  ./go.mod
-                  ./go.sum
-                  ./tests/data
-                  (fs.fileFilter (file: file.hasExt "go") ./.)
-                ];
+                fileset = fs.unions (
+                  [
+                    ./go.mod
+                    ./go.sum
+                    ./tests/data
+                    (fs.fileFilter (file: file.hasExt "go") ./.)
+                  ]
+                  ++ testdataFiles
+                );
               };
 
             nativeCheckInputs = [ pkgs.gitMinimal ];
