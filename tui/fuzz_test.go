@@ -113,8 +113,11 @@ func FuzzModelUpdate(f *testing.F) {
 			if m.quitting {
 				break
 			}
-			next, _ := m.Update(fuzzKeyPress(keyOps[i]))
+			next, cmd := m.Update(fuzzKeyPress(keyOps[i]))
 			m = next.(Model)
+			if (cmd != nil) != m.quitting {
+				t.Fatalf("expected (cmd != nil) == quitting, got cmd!=nil=%v quitting=%v (menu=%q)", cmd != nil, m.quitting, m.activeMenu)
+			}
 			assertModelInvariants(t, m)
 		}
 	})
