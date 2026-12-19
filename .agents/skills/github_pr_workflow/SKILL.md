@@ -21,7 +21,7 @@ Never perform work directly on the `main` branch.
 
 When adding, modifying, or refactoring Go code or tests:
 
-- Always read and follow the [tdd](../tdd/SKILL.md) skill before making code changes (Red → Green → Refactor cycle and Go unit test best practices).
+- Always read and follow the [tdd](../tdd/SKILL.md) skill before making code changes (Red → Green → Refactor cycle; see `AGENTS.md` for Go testing conventions).
 - Skip this step only for non-code changes (e.g., documentation or workflow-only edits).
 
 ## 3. Commit Cleanup

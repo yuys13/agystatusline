@@ -16,6 +16,9 @@ Before staging and committing changes, run only the checks scoped to the modifie
     `nix fmt && go test -race -shuffle=on ./... && golangci-lint run`
   - Without Nix (no `flake.nix` or `nix` unavailable), use `go fmt ./...` instead of `nix fmt`.
   - If `go` or `golangci-lint` is not on `PATH`, run them via `nix develop --command ...`.
+- **Changes or bug fixes in fuzz-tested packages**:
+  - Run the relevant fuzz target(s) locally before committing:
+    `go test -fuzz=^Fuzz<Name>$ -fuzztime=15s ./<pkg>`
 - **Nix / dependency changes (`flake.nix`, `go.mod`, `go.sum`) or before opening a PR**:
   - Also run `nix flake check --no-build --all-systems` (matching CI) to verify Nix evaluation, `treefmt` checks, and cross-platform definitions without duplicating Go builds/tests.
 

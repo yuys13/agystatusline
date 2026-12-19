@@ -5,6 +5,7 @@ This file guides AI agents and developers on how to work with the `agystatusline
 ## Development Commands
 
 - **Run all unit tests**: `go test -race -shuffle=on ./...`
+- **Run a fuzz test locally**: `go test -fuzz=^FuzzTruncateStyledText$ -fuzztime=15s ./renderer`
 - **Build the executable binary**: `go build -o agystatusline`
 - **Run local manual integration tests**: `cat tests/data/payload_sample.json | go run .`
 - **Run interactive configuration menu (TUI)**: `go run .` (without piping data)
@@ -20,6 +21,13 @@ This file guides AI agents and developers on how to work with the `agystatusline
   - **Color & Caps**: Supports ANSI 16, ANSI 256, and Truecolor (`color_level` 1–3) plus custom `StartCaps` and `EndCaps`.
   - **Padding & Separator Alignment**: Non-ASCII separators automatically append a half-width space for visual alignment. Keep separator-level space padding minimal; widgets manage their own leading/trailing spaces.
 - **Documentation Maintenance**: Keep `AGENTS.md` concise without inline specification tables or schema examples. Whenever widgets or configuration options change, update [docs/widgets.md](docs/widgets.md) and [docs/configuration.md](docs/configuration.md) accordingly.
+
+## Go Testing Conventions
+
+- **File Naming**: Follow `foo.go` -> `foo_test.go` for unit tests and `integration_*_test.go` for package-boundary or CLI integration tests. Separate fuzz tests, examples, and benchmarks into `fuzz_test.go`, `example_test.go`, and `benchmark_test.go` (splitting into `*_fuzz_test.go`, `*_example_test.go`, or `*_benchmark_test.go` if a file grows too large). Avoid arbitrary custom test file names (e.g., `stress_*.go`, `adversarial_*.go`).
+- **Table-Driven & Single Concern**: Use table-driven tests (`tests := []struct{ ... }`) for parameterized cases. Keep one concern per test or `t.Run` subtest, avoid catch-all `*EdgeCases` containers, and split tests instead of branching assertions with `if`.
+- **Strict Assertions**: Declare concrete `want` values and assert unconditionally in unit tests (no assertion-less no-crash tests, no `verify` callbacks).
+- **Fuzz Tests (`FuzzXxx`)**: Keep fuzz targets fast, deterministic, and stateless across calls. Verify panic/crash resilience (especially for parsers/decoders) and general invariants/properties (e.g., width bounds, idempotency, round-trip consistency, state-machine invariants); `if err == nil` guards for post-parse properties are acceptable. Commit minimized regression corpora under `testdata/fuzz/<FuzzName>/`.
 
 ## Architecture & Codebase Layout
 

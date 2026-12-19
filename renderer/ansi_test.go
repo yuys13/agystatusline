@@ -550,3 +550,149 @@ func TestTruncateStyledText_SgrClosureAcrossWidths(t *testing.T) {
 		}
 	}
 }
+
+func TestStripAnsi_ConsecutiveEscIdempotency(t *testing.T) {
+	tests := []struct {
+		name  string
+		input string
+		want  string
+	}{
+		{
+			name:  "consecutive ESC before digits removes newly adjacent escape",
+			input: "\x1b\x1b00",
+			want:  "",
+		},
+		{
+			name:  "ESC prefix before CSI styled text collapses to fixed point",
+			input: "\x1b\x1b[31mhi\x1b[0m",
+			want:  "i",
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			got := StripAnsi(tc.input)
+			if got != tc.want {
+				t.Errorf("StripAnsi(%q) = %q, want %q", tc.input, got, tc.want)
+			}
+			gotTwice := StripAnsi(got)
+			if gotTwice != got {
+				t.Errorf("StripAnsi is not idempotent on %q: first=%q, second=%q", tc.input, got, gotTwice)
+			}
+		})
+	}
+}
+
+func TestParseEscape_InvalidAnd8BitCSI(t *testing.T) {
+	tests := []struct {
+		name   string
+		input  string
+		wantOk bool
+	}{
+		{
+			name:   "ESC followed by space is not an escape sequence",
+			input:  "\x1b ",
+			wantOk: false,
+		},
+		{
+			name:   "8-bit CSI SGR sequence is recognized",
+			input:  "\u009b31m",
+			wantOk: true,
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			_, ok := parseEscape(tc.input, 0)
+			if ok != tc.wantOk {
+				t.Errorf("parseEscape(%q, 0) ok = %v, want %v", tc.input, ok, tc.wantOk)
+			}
+		})
+	}
+}
+
+func TestTruncateStyledText_InvalidSequences(t *testing.T) {
+	tests := []struct {
+		name     string
+		input    string
+		maxWidth int
+		want     string
+	}{
+		{
+			name:     "invalid ESC space sequence counts space width",
+			input:    "\x1b 0000000000",
+			maxWidth: 8,
+			want:     "\x1b 0000...\x1b[0m",
+		},
+		{
+			name:     "8-bit CSI styled text preserves sequence",
+			input:    "\u009b31mHello World\u009b0m",
+			maxWidth: 8,
+			want:     "\u009b31mHello...\x1b[0m",
+		},
+		{
+			name:     "invalid UTF-8 bytes stay within visible width",
+			input:    "\xff\xfeHello World",
+			maxWidth: 8,
+			want:     "\xff\xfeHel...\x1b[0m",
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			got := TruncateStyledText(tc.input, tc.maxWidth)
+			if got != tc.want {
+				t.Errorf("TruncateStyledText(%q, %d) = %q, want %q", tc.input, tc.maxWidth, got, tc.want)
+			}
+			if vis := GetVisibleWidth(got); vis > tc.maxWidth {
+				t.Errorf("TruncateStyledText(%q, %d) visible width = %d > %d", tc.input, tc.maxWidth, vis, tc.maxWidth)
+			}
+		})
+	}
+}
+
+func TestTruncateStyledText_GraphemeClusters(t *testing.T) {
+	tests := []struct {
+		name     string
+		input    string
+		maxWidth int
+		want     string
+	}{
+		{
+			name:     "VS16 hearts at width 5",
+			input:    "❤️❤️❤️",
+			maxWidth: 5,
+			want:     "❤️...\x1b[0m",
+		},
+		{
+			name:     "VS16 hearts at width 7",
+			input:    "❤️❤️❤️❤️",
+			maxWidth: 7,
+			want:     "❤️❤️...\x1b[0m",
+		},
+		{
+			name:     "VS16 warning sign in branch-like text",
+			input:    "fix/⚠️-warning",
+			maxWidth: 8,
+			want:     "fix/...\x1b[0m",
+		},
+		{
+			name:     "ZWJ family emoji followed by ASCII",
+			input:    "👨‍👩‍👧‍👦family",
+			maxWidth: 7,
+			want:     "👨‍👩‍👧‍👦fa...\x1b[0m",
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			got := TruncateStyledText(tc.input, tc.maxWidth)
+			if got != tc.want {
+				t.Errorf("TruncateStyledText(%q, %d) = %q, want %q", tc.input, tc.maxWidth, got, tc.want)
+			}
+			if vis := GetVisibleWidth(got); vis > tc.maxWidth {
+				t.Errorf("TruncateStyledText(%q, %d) visible width = %d > %d", tc.input, tc.maxWidth, vis, tc.maxWidth)
+			}
+		})
+	}
+}
