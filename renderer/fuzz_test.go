@@ -27,6 +27,11 @@ func FuzzTruncateStyledText(f *testing.F) {
 		{"\x1b]8;;https://example.org/unterminated", 5},
 		{"\x1b[31mUnterminatedCSI", 5},
 		{"\x1bあいう", 4},
+		{"\u009b31mHello World\u009b0m", 8},
+		{"\xff\xfeHello World", 8},
+		{"⚠️警告テスト❤️", 7},
+		{"fix/⚠️-warning", 8},
+		{"👨‍👩‍👧‍👦family", 7},
 	}
 	for _, s := range seeds {
 		f.Add(s.text, s.maxWidth)
