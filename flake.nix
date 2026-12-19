@@ -58,7 +58,8 @@
                 fs = pkgs.lib.fileset;
                 lib = pkgs.lib;
                 testdataFiles = builtins.filter (
-                  path: builtins.elem "testdata" (lib.path.subpath.components (lib.path.removePrefix ./. path))
+                  path:
+                  builtins.elem "testdata" (lib.init (lib.path.subpath.components (lib.path.removePrefix ./. path)))
                 ) (lib.filesystem.listFilesRecursive ./.);
               in
               fs.toSource {
