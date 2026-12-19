@@ -3,13 +3,18 @@ package renderer
 import (
 	"regexp"
 	"strings"
-	"unicode/utf8"
 
+	"github.com/clipperhouse/uax29/v2/graphemes"
 	"github.com/mattn/go-runewidth"
 )
 
+const ansiPattern = `\x1b\][0-9]*;.*?(?:\x07|\x1b\\|$)|[\x1b\x9b][[()#;?]*[0-9;:.]*[@-~]|\x1b[A-Za-z0-9=><]`
+
 // ansiRegexp matches ANSI escape sequences including CSI, OSC (even unterminated at EOF), and 2-byte escape codes.
-var ansiRegexp = regexp.MustCompile(`\x1b\][0-9]*;.*?(?:\x07|\x1b\\|$)|[\x1b\x9b][[()#;?]*[0-9;:.]*[@-~]|\x1b[A-Za-z0-9=><]`)
+var ansiRegexp = regexp.MustCompile(ansiPattern)
+
+// ansiPrefixRegexp anchors ansiPattern at the start of the input slice to avoid O(N^2) scanning in parseEscape.
+var ansiPrefixRegexp = regexp.MustCompile(`\A(?:` + ansiPattern + `)`)
 
 // StripAnsi removes ANSI escape sequences from a string.
 func StripAnsi(str string) string {
@@ -61,7 +66,7 @@ func parseEscape(text string, index int) (parsedEscape, bool) {
 		return parsedEscape{}, false
 	}
 
-	loc := ansiRegexp.FindStringIndex(rest)
+	loc := ansiPrefixRegexp.FindStringIndex(rest)
 	if loc == nil || loc[0] != 0 || loc[1] == 0 {
 		return parsedEscape{}, false
 	}
@@ -104,31 +109,56 @@ func TruncateStyledText(text string, maxWidth int) string {
 
 	targetWidth := maxWidth - ellipsisWidth
 	var output strings.Builder
+	var plainBuf strings.Builder
 	currentWidth := 0
 	didTruncate := false
 	osc8Opened := false
+	afterEscape := false
 
-	for idx := 0; idx < len(text); {
+	for idx := 0; idx < len(text) && !didTruncate; {
 		if esc, ok := parseEscape(text, idx); ok {
 			output.WriteString(esc.sequence)
 			if esc.isOsc8 {
 				osc8Opened = !esc.isClose
 			}
 			idx = esc.nextIndex
+			afterEscape = true
 			continue
 		}
 
-		r, size := utf8.DecodeRuneInString(text[idx:])
-		width := runewidth.RuneWidth(r)
-
-		if currentWidth+width > targetWidth {
-			didTruncate = true
-			break
+		// Find the end of the current non-escape segment.
+		segEnd := len(text)
+		for scan := idx + 1; scan < len(text); scan++ {
+			if text[scan] == '\x1b' || strings.HasPrefix(text[scan:], "\u009b") {
+				if _, ok := parseEscape(text, scan); ok {
+					segEnd = scan
+					break
+				}
+			}
 		}
 
-		output.WriteString(text[idx : idx+size])
-		currentWidth += width
-		idx += size
+		seg := text[idx:segEnd]
+		g := graphemes.FromString(seg)
+		for g.Next() {
+			cluster := g.Value()
+			var nextWidth int
+			if afterEscape && plainBuf.Len() > 0 {
+				nextWidth = runewidth.StringWidth(plainBuf.String() + cluster)
+			} else {
+				nextWidth = currentWidth + runewidth.StringWidth(cluster)
+			}
+			afterEscape = false
+
+			if nextWidth > targetWidth {
+				didTruncate = true
+				break
+			}
+
+			output.WriteString(cluster)
+			plainBuf.WriteString(cluster)
+			currentWidth = nextWidth
+		}
+		idx = segEnd
 	}
 
 	if !didTruncate {
