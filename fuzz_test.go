@@ -31,14 +31,16 @@ func FuzzUnmarshalSettingsWithLegacyFallback(f *testing.F) {
 
 		s1.ApplyDefaults()
 		marshaledBefore, mErr1 := toml.Marshal(s1)
+		if mErr1 != nil {
+			t.Fatalf("failed to marshal settings after first ApplyDefaults: %v", mErr1)
+		}
 		s1.ApplyDefaults()
 		marshaledAfter, mErr2 := toml.Marshal(s1)
-		if (mErr1 == nil) != (mErr2 == nil) || string(marshaledBefore) != string(marshaledAfter) {
-			t.Fatalf("ApplyDefaults is not idempotent:\nbefore:\n%s\nafter:\n%s", string(marshaledBefore), string(marshaledAfter))
-		}
-
 		if mErr2 != nil {
-			return
+			t.Fatalf("failed to marshal settings after second ApplyDefaults: %v", mErr2)
+		}
+		if string(marshaledBefore) != string(marshaledAfter) {
+			t.Fatalf("ApplyDefaults is not idempotent:\nbefore:\n%s\nafter:\n%s", string(marshaledBefore), string(marshaledAfter))
 		}
 
 		s2 := types.DefaultSettings()
