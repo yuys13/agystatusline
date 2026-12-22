@@ -3,11 +3,11 @@ module github.com/yuys13/agystatusline
 go 1.26.5
 
 require (
-	charm.land/bubbletea/v2 v2.3.0
+	charm.land/bubbletea/v2 v2.4.1
 	charm.land/lipgloss/v2 v2.1.1
 	github.com/clipperhouse/uax29/v2 v2.7.0
 	github.com/mattn/go-isatty v0.0.24
-	github.com/mattn/go-runewidth v0.0.32
+	github.com/mattn/go-runewidth v0.0.33
 	github.com/pelletier/go-toml/v2 v2.4.3
 )
 
