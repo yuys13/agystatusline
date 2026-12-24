@@ -1,4 +1,4 @@
-package e2e_test
+package main_test
 
 import (
 	"bytes"
@@ -7,6 +7,8 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"runtime"
+	"sync"
 	"testing"
 
 	"github.com/mattn/go-runewidth"
@@ -14,59 +16,48 @@ import (
 )
 
 var (
-	binaryPath  string
-	projectRoot string
+	binaryOnce    sync.Once
+	binaryTempDir string
+	binaryPath    string
+	binaryErr     error
 )
 
 func TestMain(m *testing.M) {
-	var err error
-	projectRoot, err = findProjectRoot()
-	if err != nil {
-		fmt.Fprintf(os.Stderr, "Error locating project root: %v\n", err)
-		os.Exit(1)
-	}
-
-	tempDir, err := os.MkdirTemp("", "agystatusline-e2e-bin-*")
-	if err != nil {
-		fmt.Fprintf(os.Stderr, "Error creating temp dir for binary: %v\n", err)
-		os.Exit(1)
-	}
-	defer func() {
-		_ = os.RemoveAll(tempDir)
-	}()
-
-	binaryPath = filepath.Join(tempDir, "agystatusline")
-
-	buildCmd := exec.Command("go", "build", "-o", binaryPath, ".")
-	buildCmd.Dir = projectRoot
-	buildCmd.Stdout = os.Stdout
-	buildCmd.Stderr = os.Stderr
-
-	if err := buildCmd.Run(); err != nil {
-		fmt.Fprintf(os.Stderr, "Notice: Binary build during TestMain: %v (May be expected if downstream milestones M2-M4 are in progress)\n", err)
-	}
-
 	code := m.Run()
+	if binaryTempDir != "" {
+		_ = os.RemoveAll(binaryTempDir)
+	}
 	os.Exit(code)
 }
 
-func findProjectRoot() (string, error) {
-	dir, err := os.Getwd()
-	if err != nil {
-		return "", err
-	}
+func ensureBinary(t *testing.T) string {
+	t.Helper()
+	binaryOnce.Do(func() {
+		tempDir, err := os.MkdirTemp("", "agystatusline-e2e-bin-*")
+		if err != nil {
+			binaryErr = fmt.Errorf("creating temp dir for binary: %w", err)
+			return
+		}
+		binaryTempDir = tempDir
 
-	for {
-		if _, err := os.Stat(filepath.Join(dir, "go.mod")); err == nil {
-			return dir, nil
+		binName := "agystatusline"
+		if runtime.GOOS == "windows" {
+			binName += ".exe"
 		}
-		parent := filepath.Dir(dir)
-		if parent == dir {
-			break
+		binPath := filepath.Join(tempDir, binName)
+
+		buildCmd := exec.Command("go", "build", "-o", binPath, ".")
+		out, err := buildCmd.CombinedOutput()
+		if err != nil {
+			binaryErr = fmt.Errorf("building agystatusline binary: %w\n%s", err, out)
+			return
 		}
-		dir = parent
+		binaryPath = binPath
+	})
+	if binaryErr != nil {
+		t.Fatalf("Failed to build E2E binary: %v", binaryErr)
 	}
-	return "", fmt.Errorf("go.mod not found in parent directories")
+	return binaryPath
 }
 
 func runCLI(t *testing.T, stdinData string, args ...string) (string, string, int) {
@@ -77,11 +68,9 @@ func runCLI(t *testing.T, stdinData string, args ...string) (string, string, int
 func runCLIWithDir(t *testing.T, stdinData string, workingDir string, args ...string) (string, string, int) {
 	t.Helper()
 
-	if _, err := os.Stat(binaryPath); err != nil {
-		t.Skipf("Skipping process execution test: binary at %s not yet built (pending downstream milestone implementation)", binaryPath)
-	}
+	binPath := ensureBinary(t)
 
-	cmd := exec.Command(binaryPath, args...)
+	cmd := exec.Command(binPath, args...)
 	if workingDir != "" {
 		cmd.Dir = workingDir
 	}
