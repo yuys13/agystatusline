@@ -7,7 +7,7 @@ This file guides AI agents and developers on how to work with the `agystatusline
 - **Run all unit tests**: `go test -race -shuffle=on ./...`
 - **Run a fuzz test locally**: `go test -fuzz=^FuzzTruncateStyledText$ -fuzztime=15s ./renderer`
 - **Build the executable binary**: `go build -o agystatusline`
-- **Run local manual integration tests**: `cat tests/data/payload_sample.json | go run .`
+- **Run local manual integration tests**: `cat testdata/payload_sample.json | go run .`
 - **Run interactive configuration menu (TUI)**: `go run .` (without piping data)
 - **Format codebase**: `go fmt ./...`
 - **Fix deprecated APIs**: `go fix ./...`
@@ -24,7 +24,7 @@ This file guides AI agents and developers on how to work with the `agystatusline
 
 ## Go Testing Conventions
 
-- **File Naming**: Follow `foo.go` -> `foo_test.go` for unit tests and `integration_*_test.go` for package-boundary or CLI integration tests. Separate fuzz tests, examples, and benchmarks into `fuzz_test.go`, `example_test.go`, and `benchmark_test.go` (splitting into `*_fuzz_test.go`, `*_example_test.go`, or `*_benchmark_test.go` if a file grows too large). Avoid arbitrary custom test file names (e.g., `stress_*.go`, `adversarial_*.go`).
+- **File Naming & Fixtures**: Follow `foo.go` -> `foo_test.go` for unit tests. Separate integration tests, end-to-end tests, fuzz tests, examples, and benchmarks into `integration_test.go`, `e2e_test.go`, `fuzz_test.go`, `example_test.go`, and `benchmark_test.go` (splitting into `*_integration_test.go`, `*_e2e_test.go`, `*_fuzz_test.go`, `*_example_test.go`, or `*_benchmark_test.go` if a file grows too large; use `package main_test` for black-box CLI E2E tests). Store test fixtures under `testdata/`. Avoid arbitrary custom test file names (e.g., `stress_*.go`, `adversarial_*.go`).
 - **Table-Driven & Single Concern**: Use table-driven tests (`tests := []struct{ ... }`) for parameterized cases. Keep one concern per test or `t.Run` subtest, avoid catch-all `*EdgeCases` containers, and split tests instead of branching assertions with `if`.
 - **Strict Assertions**: Declare concrete `want` values and assert unconditionally in unit tests (no assertion-less no-crash tests, no `verify` callbacks).
 - **Fuzz Tests (`FuzzXxx`)**: Keep fuzz targets fast, deterministic, and stateless across calls. Verify panic/crash resilience (especially for parsers/decoders) and general invariants/properties (e.g., width bounds, idempotency, round-trip consistency, state-machine invariants); `if err == nil` guards for post-parse properties are acceptable. Commit minimized regression corpora under `testdata/fuzz/<FuzzName>/`.
@@ -37,6 +37,7 @@ This file guides AI agents and developers on how to work with the `agystatusline
 - [utils/](utils/): Git cache manager (in-memory + atomic file persistence under `~/.cache/agystatusline/`) and terminal utility helpers.
 - [widgets/](widgets/): 14 core widget categories (26 widget identifiers) implementing the `Widget` interface.
 - [tui/](tui/): Bubble Tea TUI interactive configuration menu with live statusline previews and multi-line editor.
+- [testdata/](testdata/): Shared CLI telemetry fixtures (e.g., `payload_sample.json`).
 
 ## Detailed References
 
