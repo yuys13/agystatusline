@@ -65,7 +65,6 @@
                   [
                     ./go.mod
                     ./go.sum
-                    ./tests/data
                     (fs.fileFilter (file: file.hasExt "go") ./.)
                   ]
                   ++ testdataFiles
