@@ -55,6 +55,54 @@ func TestResolveGitCwd(t *testing.T) {
 	}
 }
 
+func setTestCacheDir(t *testing.T, dir string) {
+	t.Helper()
+	cacheDirMutex.RLock()
+	prev := cacheDir
+	cacheDirMutex.RUnlock()
+
+	SetCacheDir(dir)
+	ClearGitCache()
+	t.Cleanup(func() {
+		ClearGitCache()
+		SetCacheDir(prev)
+	})
+}
+
+func TestGetCacheDir(t *testing.T) {
+	fakeHome := t.TempDir()
+	customDir := filepath.Join(fakeHome, "custom-cache")
+
+	tests := []struct {
+		name     string
+		cacheDir string
+		want     string
+	}{
+		{
+			name:     "default falls back to user home cache directory",
+			cacheDir: "",
+			want:     filepath.Join(fakeHome, ".cache", "agystatusline"),
+		},
+		{
+			name:     "custom cache directory overrides default",
+			cacheDir: customDir,
+			want:     customDir,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Setenv("HOME", fakeHome)
+			setTestCacheDir(t, tt.cacheDir)
+
+			got := getCacheDir()
+			if got != tt.want {
+				t.Errorf("getCacheDir() = %q, want %q", got, tt.want)
+			}
+		})
+	}
+}
+
 func TestGitCache_TTLAndMtime(t *testing.T) {
 	tempDir := t.TempDir()
 
@@ -78,7 +126,7 @@ func TestGitCache_TTLAndMtime(t *testing.T) {
 	}
 
 	// Set cache directory to temp
-	SetCacheDir(tempDir)
+	setTestCacheDir(t, tempDir)
 
 	// Create context
 	ctx := RenderContextDummy{
@@ -425,7 +473,7 @@ func TestNormalizeDirectory(t *testing.T) {
 
 func TestClearGitCache(t *testing.T) {
 	tempDir := t.TempDir()
-	SetCacheDir(tempDir)
+	setTestCacheDir(t, tempDir)
 	SetCacheEntry(tempDir, "test-cmd", "output", 1000, 10)
 
 	ClearGitCache()
@@ -457,6 +505,7 @@ func TestRunGit(t *testing.T) {
 
 		for _, tt := range tests {
 			t.Run(tt.name, func(t *testing.T) {
+				setTestCacheDir(t, t.TempDir())
 				_, err := RunGit(tt.command, tt.ctx, 5, nil)
 				if err == nil {
 					t.Fatalf("RunGit() expected error for %s, got nil", tt.name)
@@ -467,8 +516,7 @@ func TestRunGit(t *testing.T) {
 
 	t.Run("successful execution and caching", func(t *testing.T) {
 		tempDir := t.TempDir()
-		SetCacheDir(tempDir)
-		ClearGitCache()
+		setTestCacheDir(t, tempDir)
 
 		ctx := RenderContextDummy{CWD: tempDir, GitCacheTTLSeconds: 5}
 		execCount := 0
@@ -519,7 +567,7 @@ func TestGitCache_AdversarialRaceConditions(t *testing.T) {
 
 	cacheDir1 := filepath.Join(baseDir, "cache_1")
 	cacheDir2 := filepath.Join(baseDir, "cache_2")
-	SetCacheDir(cacheDir1)
+	setTestCacheDir(t, cacheDir1)
 
 	var wg sync.WaitGroup
 	numWorkers := 20
@@ -594,9 +642,6 @@ func TestGitCache_AdversarialRaceConditions(t *testing.T) {
 	}
 
 	wg.Wait()
-	// Restore clean cache dir
-	SetCacheDir(t.TempDir())
-	ClearGitCache()
 }
 
 func TestGitCache_RapidConcurrentCacheAccess(t *testing.T) {
@@ -606,8 +651,7 @@ func TestGitCache_RapidConcurrentCacheAccess(t *testing.T) {
 	_ = os.WriteFile(filepath.Join(gitDir, "HEAD"), []byte("ref: refs/heads/main"), 0644)
 	_ = os.WriteFile(filepath.Join(gitDir, "index"), []byte("index content"), 0644)
 
-	SetCacheDir(tempDir)
-	ClearGitCache()
+	setTestCacheDir(t, tempDir)
 
 	ctx := RenderContextDummy{
 		CWD:                tempDir,
@@ -685,8 +729,7 @@ func TestGitCache_CorruptDiskCacheRecovery(t *testing.T) {
 			_ = os.MkdirAll(gitDir, 0755)
 			_ = os.WriteFile(filepath.Join(gitDir, "HEAD"), []byte("ref: refs/heads/main"), 0644)
 
-			SetCacheDir(tempDir)
-			ClearGitCache()
+			setTestCacheDir(t, tempDir)
 
 			meta, err := getGitRepoMetadata(tempDir)
 			if err != nil {
@@ -725,8 +768,7 @@ func TestGitCache_BoundaryCasesAndEdgeInputs(t *testing.T) {
 	_ = os.MkdirAll(gitDir, 0755)
 	_ = os.WriteFile(filepath.Join(gitDir, "HEAD"), []byte("ref: refs/heads/main"), 0644)
 
-	SetCacheDir(tempDir)
-	ClearGitCache()
+	setTestCacheDir(t, tempDir)
 
 	t.Run("Negative TTL", func(t *testing.T) {
 		now := time.Now().UnixNano() / int64(time.Millisecond)
@@ -793,8 +835,7 @@ func TestGitCache_BoundaryCasesAndEdgeInputs(t *testing.T) {
 		blockDir := filepath.Join(tempDir, "file_as_cache_dir")
 		_ = os.WriteFile(blockDir, []byte("I am a file, not a directory"), 0644)
 
-		SetCacheDir(blockDir)
-		ClearGitCache()
+		setTestCacheDir(t, blockDir)
 
 		// SetCacheEntry should fail to write persistent cache but still update memory cache cleanly without crashing
 		now := time.Now().UnixNano() / int64(time.Millisecond)
@@ -809,8 +850,7 @@ func TestGitCache_BoundaryCasesAndEdgeInputs(t *testing.T) {
 
 func TestGitCache_FuzzGenerator(t *testing.T) {
 	tempDir := t.TempDir()
-	SetCacheDir(tempDir)
-	ClearGitCache()
+	setTestCacheDir(t, tempDir)
 
 	seed := time.Now().UnixNano()
 	t.Logf("Fuzz test seed: %d", seed)
@@ -925,8 +965,7 @@ func TestIsCacheEntryFresh_TTL(t *testing.T) {
 
 func TestGetCacheEntry_TTLZeroAndNegative(t *testing.T) {
 	tempDir := t.TempDir()
-	SetCacheDir(tempDir)
-	ClearGitCache()
+	setTestCacheDir(t, tempDir)
 
 	now := time.Now().UnixNano() / int64(time.Millisecond)
 	SetCacheEntry(tempDir, "status", "clean", now, 5)
@@ -965,8 +1004,7 @@ func TestGetCacheEntry_TTLZeroAndNegative(t *testing.T) {
 
 func TestRunGit_TTLZero_AlwaysExecutes(t *testing.T) {
 	tempDir := t.TempDir()
-	SetCacheDir(tempDir)
-	ClearGitCache()
+	setTestCacheDir(t, tempDir)
 
 	ctx := RenderContextDummy{
 		CWD:                tempDir,
@@ -1216,8 +1254,7 @@ func TestGitCache_InvalidationOnRefUpdates(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			tempDir := t.TempDir()
-			SetCacheDir(tempDir)
-			ClearGitCache()
+			setTestCacheDir(t, tempDir)
 
 			gitDir := filepath.Join(tempDir, ".git")
 			if err := os.MkdirAll(gitDir, 0755); err != nil {
@@ -1272,8 +1309,7 @@ func TestSetCacheEntry_TTLZeroAndNegative_NoDiskWrite(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			tempDir := t.TempDir()
 			cacheRootDir := filepath.Join(tempDir, "cache_root")
-			SetCacheDir(cacheRootDir)
-			ClearGitCache()
+			setTestCacheDir(t, cacheRootDir)
 
 			gitDir := filepath.Join(tempDir, ".git")
 			if err := os.MkdirAll(gitDir, 0755); err != nil {
@@ -1322,8 +1358,7 @@ func TestNonGitCache_PersistsAcrossClearGitCache(t *testing.T) {
 		t.Fatalf("failed to create nonGitDir: %v", err)
 	}
 
-	SetCacheDir(cacheRootDir)
-	ClearGitCache()
+	setTestCacheDir(t, cacheRootDir)
 
 	ctx := RenderContextDummy{
 		CWD:                nonGitDir,
@@ -1374,8 +1409,7 @@ func TestNonGitCache_ExpiresAfterTTL(t *testing.T) {
 		t.Fatalf("failed to create nonGitDir: %v", err)
 	}
 
-	SetCacheDir(cacheRootDir)
-	ClearGitCache()
+	setTestCacheDir(t, cacheRootDir)
 
 	expiredTimestamp := time.Now().UnixNano()/int64(time.Millisecond) - 10000 // 10s ago
 	SetCacheEntry(nonGitDir, "rev-parse --is-inside-work-tree", "", expiredTimestamp, 5)
@@ -1400,8 +1434,7 @@ func TestNonGitCache_InvalidatedWhenGitDirCreated(t *testing.T) {
 		t.Fatalf("failed to create targetDir: %v", err)
 	}
 
-	SetCacheDir(cacheRootDir)
-	ClearGitCache()
+	setTestCacheDir(t, cacheRootDir)
 
 	now := time.Now().UnixNano() / int64(time.Millisecond)
 	SetCacheEntry(targetDir, "rev-parse --is-inside-work-tree", "", now, 60)
@@ -1445,8 +1478,7 @@ func TestNonGitCache_TTLZeroAndNegative_NoDiskWrite(t *testing.T) {
 				t.Fatalf("failed to create nonGitDir: %v", err)
 			}
 
-			SetCacheDir(cacheRootDir)
-			ClearGitCache()
+			setTestCacheDir(t, cacheRootDir)
 
 			now := time.Now().UnixNano() / int64(time.Millisecond)
 			SetCacheEntry(nonGitDir, "rev-parse --is-inside-work-tree", "", now, tt.ttlSeconds)
@@ -1465,8 +1497,7 @@ func TestNonGitCache_TTLZeroAndNegative_NoDiskWrite(t *testing.T) {
 func TestNonGitCache_EvictionCapsEntries(t *testing.T) {
 	tempDir := t.TempDir()
 	cacheRootDir := filepath.Join(tempDir, "cache_root")
-	SetCacheDir(cacheRootDir)
-	ClearGitCache()
+	setTestCacheDir(t, cacheRootDir)
 
 	now := time.Now().UnixNano() / int64(time.Millisecond)
 
