@@ -1,10 +1,15 @@
 package main
 
 import (
+	"bytes"
+	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/yuys13/agystatusline/utils"
 )
 
 func TestParseConfigArg(t *testing.T) {
@@ -284,5 +289,61 @@ gemini-5h = "Custom G5h"
 	wantExclude := []string{"3p-weekly"}
 	if len(settings.Quota.Exclude) != 1 || settings.Quota.Exclude[0] != "3p-weekly" {
 		t.Errorf("Expected Quota.Exclude %v, got %v", wantExclude, settings.Quota.Exclude)
+	}
+}
+
+func TestRunMain_ResolvesGitCwdFromWorkspace(t *testing.T) {
+	origPath := settingsPath
+	origErr := lastLoadError
+	defer func() {
+		settingsPath = origPath
+		lastLoadError = origErr
+	}()
+
+	cacheDir := t.TempDir()
+	utils.SetCacheDir(cacheDir)
+	utils.ClearGitCache()
+	t.Cleanup(func() {
+		utils.ClearGitCache()
+		utils.SetCacheDir("")
+	})
+
+	repoDir := t.TempDir()
+	runGit := func(args ...string) {
+		t.Helper()
+		cmd := exec.Command("git", append([]string{"-C", repoDir}, args...)...)
+		cmd.Env = append(os.Environ(),
+			"GIT_AUTHOR_NAME=Test",
+			"GIT_AUTHOR_EMAIL=test@example.com",
+			"GIT_COMMITTER_NAME=Test",
+			"GIT_COMMITTER_EMAIL=test@example.com",
+		)
+		if out, err := cmd.CombinedOutput(); err != nil {
+			t.Fatalf("git %v failed: %v\n%s", args, err, string(out))
+		}
+	}
+	runGit("init", "-b", "workspace-branch")
+	if err := os.WriteFile(filepath.Join(repoDir, "README.md"), []byte("hello\n"), 0644); err != nil {
+		t.Fatalf("failed to write README: %v", err)
+	}
+	runGit("add", "README.md")
+	runGit("commit", "-m", "init")
+
+	cfgDir := t.TempDir()
+	cfgPath := filepath.Join(cfgDir, "settings.toml")
+	cfg := `lines = [[{ type = "git-branch", raw = true }]]`
+	if err := os.WriteFile(cfgPath, []byte(cfg), 0644); err != nil {
+		t.Fatalf("failed to write config: %v", err)
+	}
+
+	payload := fmt.Sprintf(`{"cwd":"","workspace":{"current_dir":%q}}`, repoDir)
+	var stdout, stderr bytes.Buffer
+	code := runMain([]string{"agystatusline", "--config", cfgPath}, strings.NewReader(payload), &stdout, &stderr, func(uintptr) bool { return false })
+	if code != 0 {
+		t.Fatalf("runMain returned %d, stderr=%s", code, stderr.String())
+	}
+	got := stdout.String()
+	if !strings.Contains(got, "workspace-branch") {
+		t.Errorf("expected output to contain %q via Workspace.CurrentDir fallback, got %q", "workspace-branch", got)
 	}
 }

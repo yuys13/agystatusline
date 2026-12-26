@@ -54,40 +54,73 @@ const (
 	maxNonGitCacheEntries    = 256
 )
 
-var (
-	cacheDir        = ""
+type gitCacheStore struct {
+	cacheDir        string
 	cacheDirMutex   sync.RWMutex
-	gitCommandCache = make(map[string]GitCacheEntryInternal)
-	nonGitCache     = make(map[string]NonGitCacheEntryInternal)
+	gitCommandCache map[string]GitCacheEntryInternal
+	nonGitCache     map[string]NonGitCacheEntryInternal
 	gitCacheMutex   sync.Mutex
-)
+	nowFunc         func() time.Time
+}
+
+func newGitCacheStore(dir string, nowFn func() time.Time) *gitCacheStore {
+	if nowFn == nil {
+		nowFn = time.Now
+	}
+	return &gitCacheStore{
+		cacheDir:        dir,
+		gitCommandCache: make(map[string]GitCacheEntryInternal),
+		nonGitCache:     make(map[string]NonGitCacheEntryInternal),
+		nowFunc:         nowFn,
+	}
+}
+
+func (s *gitCacheStore) nowMs() int64 {
+	return s.nowFunc().UnixNano() / int64(time.Millisecond)
+}
+
+var defaultGitCacheStore = newGitCacheStore("", time.Now)
 
 // SetCacheDir sets the root cache directory (primarily for testing).
 func SetCacheDir(path string) {
-	cacheDirMutex.Lock()
-	defer cacheDirMutex.Unlock()
-	cacheDir = path
+	defaultGitCacheStore.SetCacheDir(path)
+}
+
+func (s *gitCacheStore) SetCacheDir(path string) {
+	s.cacheDirMutex.Lock()
+	defer s.cacheDirMutex.Unlock()
+	s.cacheDir = path
 }
 
 func getCacheDir() string {
-	cacheDirMutex.RLock()
-	defer cacheDirMutex.RUnlock()
-	if cacheDir != "" {
-		return cacheDir
+	return defaultGitCacheStore.getCacheDir()
+}
+
+func (s *gitCacheStore) getCacheDir() string {
+	s.cacheDirMutex.RLock()
+	defer s.cacheDirMutex.RUnlock()
+	if s.cacheDir != "" {
+		return s.cacheDir
 	}
 	home, _ := os.UserHomeDir()
 	return filepath.Join(home, ".cache", "agystatusline")
 }
 
-func getRepoCachePath(gitDir string) string {
+func (s *gitCacheStore) getRepoCachePath(gitDir string, normalizedCwd string) string {
 	hash := sha256.New()
 	hash.Write([]byte(gitDir))
+	hash.Write([]byte{0})
+	hash.Write([]byte(normalizedCwd))
 	repoHash := hex.EncodeToString(hash.Sum(nil))[:16]
-	return filepath.Join(getCacheDir(), "git-cache", fmt.Sprintf("git-%s.json", repoHash))
+	return filepath.Join(s.getCacheDir(), "git-cache", fmt.Sprintf("git-%s.json", repoHash))
 }
 
 func getNonGitCachePath() string {
-	return filepath.Join(getCacheDir(), "git-cache", "non-git-cache.json")
+	return defaultGitCacheStore.getNonGitCachePath()
+}
+
+func (s *gitCacheStore) getNonGitCachePath() string {
+	return filepath.Join(s.getCacheDir(), "git-cache", "non-git-cache.json")
 }
 
 func getMtimeMs(filePath string) int64 {
@@ -205,6 +238,10 @@ func getHeadMtimeMs(gitDir string) int64 {
 }
 
 func getGitRepoMetadata(cwd string) (*GitRepoMetadata, error) {
+	return defaultGitCacheStore.getGitRepoMetadata(cwd)
+}
+
+func (s *gitCacheStore) getGitRepoMetadata(cwd string) (*GitRepoMetadata, error) {
 	if cwd == "" {
 		return nil, errors.New("empty cwd")
 	}
@@ -220,7 +257,7 @@ func getGitRepoMetadata(cwd string) (*GitRepoMetadata, error) {
 	}
 
 	return &GitRepoMetadata{
-		CachePath:    getRepoCachePath(gitDir),
+		CachePath:    s.getRepoCachePath(gitDir, startDir),
 		HeadMtimeMS:  getHeadMtimeMs(gitDir),
 		IndexMtimeMS: getMtimeMs(filepath.Join(gitDir, "index")),
 	}, nil
@@ -257,11 +294,11 @@ func writeJSONAtomic(cachePath string, payload any) {
 		return
 	}
 
-	tempPath := fmt.Sprintf("%s.%d.%d.tmp", cachePath, os.Getpid(), time.Now().UnixNano())
-	file, err := os.OpenFile(tempPath, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0644)
+	file, err := os.CreateTemp(dir, filepath.Base(cachePath)+".*.tmp")
 	if err != nil {
 		return
 	}
+	tempPath := file.Name()
 	var success bool
 	defer func() {
 		_ = file.Close()
@@ -320,11 +357,11 @@ func writePersistentNonGitCache(cachePath string, cache *PersistentNonGitCacheIn
 }
 
 func isNonGitEntryFresh(normalizedDir string, entry NonGitCacheEntryInternal, ttlMs int64, now int64) bool {
-	if ttlMs <= 0 || now-entry.CreatedAt > ttlMs {
+	if ttlMs <= 0 || now < entry.CreatedAt || now-entry.CreatedAt > ttlMs {
 		return false
 	}
-	// Invalidate immediately if a .git directory/file appears (e.g., git init).
-	if _, err := os.Stat(filepath.Join(normalizedDir, ".git")); err == nil {
+	// Invalidate immediately if a .git directory/file appears in this dir or any parent (e.g., git init).
+	if _, err := discoverGitDir(normalizedDir); err == nil {
 		return false
 	}
 	return true
@@ -332,7 +369,7 @@ func isNonGitEntryFresh(normalizedDir string, entry NonGitCacheEntryInternal, tt
 
 func pruneAndCapNonGitEntries(entries map[string]NonGitCacheEntryInternal, ttlMs int64, now int64) {
 	for k, e := range entries {
-		if now-e.CreatedAt > ttlMs {
+		if now < e.CreatedAt || now-e.CreatedAt > ttlMs {
 			delete(entries, k)
 		}
 	}
@@ -371,13 +408,15 @@ func pruneAndCapNonGitEntries(entries map[string]NonGitCacheEntryInternal, ttlMs
 }
 
 func isCacheEntryFresh(entry GitCacheEntryInternal, metadata *GitRepoMetadata, ttlMs int64, now int64) bool {
-	if ttlMs <= 0 {
+	if ttlMs <= 0 || now < entry.CreatedAt {
 		return false
 	}
 	if metadata != nil {
 		if entry.HeadMtimeMS != metadata.HeadMtimeMS || entry.IndexMtimeMS != metadata.IndexMtimeMS {
 			return false
 		}
+	} else if entry.HeadMtimeMS != 0 || entry.IndexMtimeMS != 0 {
+		return false
 	}
 	return now-entry.CreatedAt <= ttlMs
 }
@@ -399,50 +438,56 @@ func ResolveGitCwd(ctx CwdResolver) string {
 
 // GetCacheEntry checks the cache (memory, then file) and returns the output if fresh.
 func GetCacheEntry(cwd string, command string, ttlSeconds int) (string, bool) {
+	return defaultGitCacheStore.GetCacheEntry(cwd, command, ttlSeconds)
+}
+
+func (s *gitCacheStore) GetCacheEntry(cwd string, command string, ttlSeconds int) (string, bool) {
 	if ttlSeconds <= 0 {
 		return "", false
 	}
 
-	gitCacheMutex.Lock()
-	defer gitCacheMutex.Unlock()
+	s.gitCacheMutex.Lock()
+	defer s.gitCacheMutex.Unlock()
 
-	now := time.Now().UnixNano() / int64(time.Millisecond)
+	now := s.nowMs()
 	ttlMs := int64(ttlSeconds) * 1000
 
-	if normalizedDir, normErr := normalizeDirectory(cwd); normErr == nil {
-		if entry, exists := nonGitCache[normalizedDir]; exists {
+	normalizedDir, normErr := normalizeDirectory(cwd)
+	if normErr == nil {
+		if entry, exists := s.nonGitCache[normalizedDir]; exists {
 			if isNonGitEntryFresh(normalizedDir, entry, ttlMs, now) {
 				return "", true
 			}
-			delete(nonGitCache, normalizedDir)
-		} else if pCache, pErr := readPersistentNonGitCache(getNonGitCachePath()); pErr == nil && pCache != nil {
+			delete(s.nonGitCache, normalizedDir)
+		} else if pCache, pErr := readPersistentNonGitCache(s.getNonGitCachePath()); pErr == nil && pCache != nil {
 			if entry, exists := pCache.Entries[normalizedDir]; exists {
 				if isNonGitEntryFresh(normalizedDir, entry, ttlMs, now) {
-					nonGitCache[normalizedDir] = entry
+					s.nonGitCache[normalizedDir] = entry
 					return "", true
 				}
 			}
 		}
 	}
 
-	metadata, err := getGitRepoMetadata(cwd)
+	metadata, err := s.getGitRepoMetadata(cwd)
 
 	memoryKey := fmt.Sprintf("%s|%s", command, cwd)
-	if entry, exists := gitCommandCache[memoryKey]; exists {
+	if entry, exists := s.gitCommandCache[memoryKey]; exists {
 		if isCacheEntryFresh(entry, metadata, ttlMs, now) {
 			if entry.Output == nil {
 				return "", true
 			}
 			return *entry.Output, true
 		}
+		delete(s.gitCommandCache, memoryKey)
 	}
 
-	if err == nil && metadata != nil {
+	if err == nil && metadata != nil && normErr == nil {
 		pCache, err := readPersistentCache(metadata.CachePath)
-		if err == nil && pCache != nil && pCache.CWD == cwd {
+		if err == nil && pCache != nil && pCache.CWD == normalizedDir {
 			if entry, exists := pCache.Entries[command]; exists {
 				if isCacheEntryFresh(entry, metadata, ttlMs, now) {
-					gitCommandCache[memoryKey] = entry // populate memory cache
+					s.gitCommandCache[memoryKey] = entry // populate memory cache
 					if entry.Output == nil {
 						return "", true
 					}
@@ -457,14 +502,43 @@ func GetCacheEntry(cwd string, command string, ttlSeconds int) (string, bool) {
 
 // SetCacheEntry stores a cache entry both in memory and persistently in file cache.
 func SetCacheEntry(cwd string, command string, output string, timestampMS int64, ttlSeconds int) {
+	defaultGitCacheStore.SetCacheEntry(cwd, command, output, timestampMS, ttlSeconds)
+}
+
+func (s *gitCacheStore) SetCacheEntry(cwd string, command string, output string, timestampMS int64, ttlSeconds int) {
+	s.setCacheEntryWithSnapshot(cwd, command, output, timestampMS, ttlSeconds, nil, false)
+}
+
+func (s *gitCacheStore) setCacheEntryWithSnapshot(
+	cwd string,
+	command string,
+	output string,
+	timestampMS int64,
+	ttlSeconds int,
+	expectedMeta *GitRepoMetadata,
+	hadMetaCheck bool,
+) {
 	if ttlSeconds <= 0 {
 		return
 	}
 
-	gitCacheMutex.Lock()
-	defer gitCacheMutex.Unlock()
+	s.gitCacheMutex.Lock()
+	defer s.gitCacheMutex.Unlock()
 
-	metadata, err := getGitRepoMetadata(cwd)
+	metadata, err := s.getGitRepoMetadata(cwd)
+	if hadMetaCheck {
+		if expectedMeta != nil {
+			if err != nil || metadata == nil ||
+				metadata.CachePath != expectedMeta.CachePath ||
+				metadata.HeadMtimeMS != expectedMeta.HeadMtimeMS ||
+				metadata.IndexMtimeMS != expectedMeta.IndexMtimeMS {
+				return
+			}
+		} else if err == nil && metadata != nil {
+			return
+		}
+	}
+
 	var headMtime, indexMtime int64
 	if err == nil && metadata != nil {
 		headMtime = metadata.HeadMtimeMS
@@ -487,58 +561,109 @@ func SetCacheEntry(cwd string, command string, output string, timestampMS int64,
 	memoryKey := fmt.Sprintf("%s|%s", command, cwd)
 
 	if err == nil && metadata != nil {
-		gitCommandCache[memoryKey] = entry
-		if normalizedDir, normErr := normalizeDirectory(cwd); normErr == nil {
-			delete(nonGitCache, normalizedDir)
+		normalizedDir, normErr := normalizeDirectory(cwd)
+		if normErr != nil {
+			return
 		}
-		pCache, _ := readPersistentCache(metadata.CachePath)
-		if pCache == nil || pCache.CWD != cwd {
-			pCache = &PersistentGitCacheInternal{
-				Version: GitCacheSchemaVersion,
-				CWD:     cwd,
-				Entries: make(map[string]GitCacheEntryInternal),
+
+		s.gitCommandCache[memoryKey] = entry
+		_, wasNonGit := s.nonGitCache[normalizedDir]
+		if wasNonGit {
+			delete(s.nonGitCache, normalizedDir)
+		}
+
+		withCacheFileLock(metadata.CachePath, func() {
+			pCache, _ := readPersistentCache(metadata.CachePath)
+			if pCache == nil || pCache.CWD != normalizedDir {
+				pCache = &PersistentGitCacheInternal{
+					Version: GitCacheSchemaVersion,
+					CWD:     normalizedDir,
+					Entries: make(map[string]GitCacheEntryInternal),
+				}
+			} else if pCache.Entries == nil {
+				pCache.Entries = make(map[string]GitCacheEntryInternal)
 			}
+			if hadMetaCheck {
+				if existing, ok := pCache.Entries[command]; ok &&
+					existing.HeadMtimeMS == entry.HeadMtimeMS &&
+					existing.IndexMtimeMS == entry.IndexMtimeMS &&
+					existing.CreatedAt > entry.CreatedAt {
+					s.gitCommandCache[memoryKey] = existing
+					return
+				}
+			}
+			pCache.Entries[command] = entry
+			writePersistentCache(metadata.CachePath, pCache)
+		})
+
+		if wasNonGit {
+			nonGitPath := s.getNonGitCachePath()
+			withCacheFileLock(nonGitPath, func() {
+				pCache, readErr := readPersistentNonGitCache(nonGitPath)
+				if readErr != nil || pCache == nil {
+					return
+				}
+				if _, exists := pCache.Entries[normalizedDir]; !exists {
+					return
+				}
+				delete(pCache.Entries, normalizedDir)
+				writePersistentNonGitCache(nonGitPath, pCache)
+			})
 		}
-		pCache.Entries[command] = entry
-		writePersistentCache(metadata.CachePath, pCache)
 	} else if output == "" {
 		if normalizedDir, normErr := normalizeDirectory(cwd); normErr == nil {
 			nonGitEntry := NonGitCacheEntryInternal{CreatedAt: timestampMS}
-			nonGitCache[normalizedDir] = nonGitEntry
+			s.nonGitCache[normalizedDir] = nonGitEntry
 
-			nonGitPath := getNonGitCachePath()
-			pCache, _ := readPersistentNonGitCache(nonGitPath)
-			if pCache == nil {
-				pCache = &PersistentNonGitCacheInternal{
-					Version: NonGitCacheSchemaVersion,
-					Entries: make(map[string]NonGitCacheEntryInternal),
+			nonGitPath := s.getNonGitCachePath()
+			withCacheFileLock(nonGitPath, func() {
+				pCache, _ := readPersistentNonGitCache(nonGitPath)
+				if pCache == nil {
+					pCache = &PersistentNonGitCacheInternal{
+						Version: NonGitCacheSchemaVersion,
+						Entries: make(map[string]NonGitCacheEntryInternal),
+					}
 				}
-			}
-			pCache.Entries[normalizedDir] = nonGitEntry
-			pruneAndCapNonGitEntries(pCache.Entries, int64(ttlSeconds)*1000, timestampMS)
-			writePersistentNonGitCache(nonGitPath, pCache)
+				if hadMetaCheck {
+					if existing, ok := pCache.Entries[normalizedDir]; ok && existing.CreatedAt > nonGitEntry.CreatedAt {
+						s.nonGitCache[normalizedDir] = existing
+						return
+					}
+				}
+				pCache.Entries[normalizedDir] = nonGitEntry
+				pruneAndCapNonGitEntries(pCache.Entries, int64(ttlSeconds)*1000, timestampMS)
+				writePersistentNonGitCache(nonGitPath, pCache)
+			})
 		}
 	} else {
-		gitCommandCache[memoryKey] = entry
+		s.gitCommandCache[memoryKey] = entry
 	}
 }
 
 // ClearGitCache clears in-memory caches.
 func ClearGitCache() {
-	gitCacheMutex.Lock()
-	defer gitCacheMutex.Unlock()
-	gitCommandCache = make(map[string]GitCacheEntryInternal)
-	nonGitCache = make(map[string]NonGitCacheEntryInternal)
+	defaultGitCacheStore.ClearGitCache()
+}
+
+func (s *gitCacheStore) ClearGitCache() {
+	s.gitCacheMutex.Lock()
+	defer s.gitCacheMutex.Unlock()
+	s.gitCommandCache = make(map[string]GitCacheEntryInternal)
+	s.nonGitCache = make(map[string]NonGitCacheEntryInternal)
 }
 
 // RunGit runs a git command and caches the result.
 func RunGit(command string, ctx CwdResolver, ttlSeconds int, runCommandFunc func(args []string, cwd string) (string, error)) (string, error) {
+	return defaultGitCacheStore.RunGit(command, ctx, ttlSeconds, runCommandFunc)
+}
+
+func (s *gitCacheStore) RunGit(command string, ctx CwdResolver, ttlSeconds int, runCommandFunc func(args []string, cwd string) (string, error)) (string, error) {
 	cwd := ResolveGitCwd(ctx)
 	if cwd == "" {
 		return "", errors.New("cannot resolve CWD")
 	}
 
-	if output, hit := GetCacheEntry(cwd, command, ttlSeconds); hit {
+	if output, hit := s.GetCacheEntry(cwd, command, ttlSeconds); hit {
 		return output, nil
 	}
 
@@ -547,14 +672,21 @@ func RunGit(command string, ctx CwdResolver, ttlSeconds int, runCommandFunc func
 		return "", errors.New("empty command")
 	}
 
+	var expectedMeta *GitRepoMetadata
+	if beforeMeta, beforeErr := s.getGitRepoMetadata(cwd); beforeErr == nil && beforeMeta != nil {
+		expectedMeta = beforeMeta
+	}
+	execStartMs := s.nowMs()
+
 	output, err := runCommandFunc(args, cwd)
-	now := time.Now().UnixNano() / int64(time.Millisecond)
 	if err != nil {
-		SetCacheEntry(cwd, command, "", now, ttlSeconds)
+		if expectedMeta == nil {
+			s.setCacheEntryWithSnapshot(cwd, command, "", execStartMs, ttlSeconds, nil, true)
+		}
 		return "", err
 	}
 
 	trimmedOutput := strings.TrimSpace(output)
-	SetCacheEntry(cwd, command, trimmedOutput, now, ttlSeconds)
+	s.setCacheEntryWithSnapshot(cwd, command, trimmedOutput, execStartMs, ttlSeconds, expectedMeta, true)
 	return trimmedOutput, nil
 }

@@ -57,9 +57,9 @@ func TestResolveGitCwd(t *testing.T) {
 
 func setTestCacheDir(t *testing.T, dir string) {
 	t.Helper()
-	cacheDirMutex.RLock()
-	prev := cacheDir
-	cacheDirMutex.RUnlock()
+	defaultGitCacheStore.cacheDirMutex.RLock()
+	prev := defaultGitCacheStore.cacheDir
+	defaultGitCacheStore.cacheDirMutex.RUnlock()
 
 	SetCacheDir(dir)
 	ClearGitCache()
@@ -797,10 +797,10 @@ func TestGitCache_BoundaryCasesAndEdgeInputs(t *testing.T) {
 		}
 
 		SetCacheEntry(tempDir, "cmd_ts_future", "out_future", math.MaxInt64, 5)
-		// Future timestamp: now - createdAt is negative, which is <= ttlMs (5000)
-		out, hitFuture := GetCacheEntry(tempDir, "cmd_ts_future", 5)
-		if !hitFuture || out != "out_future" {
-			t.Errorf("Expected cache hit for future timestamp, got hit=%v, out=%q", hitFuture, out)
+		// Future timestamp (clock skew / corrupted entry) must be rejected as expired
+		_, hitFuture := GetCacheEntry(tempDir, "cmd_ts_future", 5)
+		if hitFuture {
+			t.Errorf("Expected cache miss for future timestamp, got hit")
 		}
 	})
 
@@ -1330,10 +1330,10 @@ func TestSetCacheEntry_TTLZeroAndNegative_NoDiskWrite(t *testing.T) {
 			}
 
 			// 2. Directly verify in-memory cache map does not contain the key
-			gitCacheMutex.Lock()
+			defaultGitCacheStore.gitCacheMutex.Lock()
 			memKey := fmt.Sprintf("status|%s", tempDir)
-			_, inMem := gitCommandCache[memKey]
-			gitCacheMutex.Unlock()
+			_, inMem := defaultGitCacheStore.gitCommandCache[memKey]
+			defaultGitCacheStore.gitCacheMutex.Unlock()
 			if inMem {
 				t.Errorf("In-memory gitCommandCache contains entry for key %q after SetCacheEntry with ttlSeconds=%d", memKey, tt.ttlSeconds)
 			}
@@ -1540,5 +1540,295 @@ func TestNonGitCache_EvictionCapsEntries(t *testing.T) {
 	}
 	if _, exists := pCache.Entries[newDir]; !exists {
 		t.Errorf("expected new entry %q to be present", newDir)
+	}
+}
+
+func TestRunGit_DiscardsWriteOnMidFlightMetadataChange(t *testing.T) {
+	tempDir := t.TempDir()
+	cacheRoot := filepath.Join(tempDir, "cache")
+	repoDir := filepath.Join(tempDir, "repo")
+	gitDir := filepath.Join(repoDir, ".git")
+	if err := os.MkdirAll(gitDir, 0755); err != nil {
+		t.Fatalf("failed to create .git dir: %v", err)
+	}
+	headPath := filepath.Join(gitDir, "HEAD")
+	if err := os.WriteFile(headPath, []byte("ref: refs/heads/main\n"), 0644); err != nil {
+		t.Fatalf("failed to write HEAD: %v", err)
+	}
+
+	setTestCacheDir(t, cacheRoot)
+	ctx := RenderContextDummy{CWD: repoDir, GitCacheTTLSeconds: 10}
+
+	mockExec := func(args []string, cwd string) (string, error) {
+		future := time.Now().Add(2 * time.Minute)
+		if err := os.WriteFile(headPath, []byte("ref: refs/heads/feature\n"), 0644); err != nil {
+			t.Fatalf("failed to update HEAD mid-flight: %v", err)
+		}
+		if err := os.Chtimes(headPath, future, future); err != nil {
+			t.Fatalf("failed to bump HEAD mtime mid-flight: %v", err)
+		}
+		return "stale-main", nil
+	}
+
+	out, err := RunGit("symbolic-ref --short HEAD", ctx, 10, mockExec)
+	if err != nil {
+		t.Fatalf("RunGit returned unexpected error: %v", err)
+	}
+	if out != "stale-main" {
+		t.Errorf("RunGit() = %q, want %q", out, "stale-main")
+	}
+
+	// Cache must not be poisoned with "stale-main" tagged under the new HEAD mtime.
+	if cached, hit := GetCacheEntry(repoDir, "symbolic-ref --short HEAD", 10); hit {
+		t.Errorf("expected cache miss after mid-flight HEAD update, got hit with %q", cached)
+	}
+	ClearGitCache()
+	if cached, hit := GetCacheEntry(repoDir, "symbolic-ref --short HEAD", 10); hit {
+		t.Errorf("expected disk cache miss after mid-flight HEAD update, got hit with %q", cached)
+	}
+}
+
+func TestRunGit_GitRepoErrorIsNotCached(t *testing.T) {
+	tempDir := t.TempDir()
+	cacheRoot := filepath.Join(tempDir, "cache")
+	repoDir := filepath.Join(tempDir, "repo")
+	gitDir := filepath.Join(repoDir, ".git")
+	if err := os.MkdirAll(gitDir, 0755); err != nil {
+		t.Fatalf("failed to create .git dir: %v", err)
+	}
+	if err := os.WriteFile(filepath.Join(gitDir, "HEAD"), []byte("ref: refs/heads/main\n"), 0644); err != nil {
+		t.Fatalf("failed to write HEAD: %v", err)
+	}
+
+	setTestCacheDir(t, cacheRoot)
+	ctx := RenderContextDummy{CWD: repoDir, GitCacheTTLSeconds: 10}
+
+	calls := 0
+	mockExec := func(args []string, cwd string) (string, error) {
+		calls++
+		if calls == 1 {
+			return "", errors.New("timeout")
+		}
+		return "M file.go", nil
+	}
+
+	if _, err := RunGit("status --porcelain", ctx, 10, mockExec); err == nil {
+		t.Fatalf("expected error on first RunGit call")
+	}
+
+	got, err := RunGit("status --porcelain", ctx, 10, mockExec)
+	if err != nil {
+		t.Fatalf("expected second RunGit call to succeed, got err=%v", err)
+	}
+	if got != "M file.go" {
+		t.Errorf("second RunGit() = %q, want %q", got, "M file.go")
+	}
+	if calls != 2 {
+		t.Errorf("expected 2 command executions (error must not be cached), got %d", calls)
+	}
+}
+
+func TestNonGitCache_InvalidatedOnParentGitInitAndDiskCleanup(t *testing.T) {
+	tempDir := t.TempDir()
+	cacheRoot := filepath.Join(tempDir, "cache")
+	parentDir := filepath.Join(tempDir, "parent")
+	subDir := filepath.Join(parentDir, "nested", "sub")
+	if err := os.MkdirAll(subDir, 0755); err != nil {
+		t.Fatalf("failed to create subDir: %v", err)
+	}
+
+	setTestCacheDir(t, cacheRoot)
+	now := time.Now().UnixNano() / int64(time.Millisecond)
+	SetCacheEntry(subDir, "rev-parse --is-inside-work-tree", "", now, 60)
+
+	if _, hit := GetCacheEntry(subDir, "rev-parse --is-inside-work-tree", 60); !hit {
+		t.Fatalf("expected initial negative cache hit for subDir")
+	}
+
+	// Simulate `git init` in parent directory
+	parentGitDir := filepath.Join(parentDir, ".git")
+	if err := os.MkdirAll(parentGitDir, 0755); err != nil {
+		t.Fatalf("failed to create parent .git dir: %v", err)
+	}
+	if err := os.WriteFile(filepath.Join(parentGitDir, "HEAD"), []byte("ref: refs/heads/main\n"), 0644); err != nil {
+		t.Fatalf("failed to write parent HEAD: %v", err)
+	}
+
+	if _, hit := GetCacheEntry(subDir, "rev-parse --is-inside-work-tree", 60); hit {
+		t.Errorf("expected negative cache miss in memory after parent git init")
+	}
+	ClearGitCache()
+	if _, hit := GetCacheEntry(subDir, "rev-parse --is-inside-work-tree", 60); hit {
+		t.Errorf("expected negative cache miss on disk after parent git init")
+	}
+
+	// Writing a positive cache entry should also remove subDir from persistent non-git-cache.json
+	// Seed memory cache entry first so SetCacheEntry sees it came from nonGitCache.
+	normSub, _ := normalizeDirectory(subDir)
+	defaultGitCacheStore.gitCacheMutex.Lock()
+	defaultGitCacheStore.nonGitCache[normSub] = NonGitCacheEntryInternal{CreatedAt: now}
+	defaultGitCacheStore.gitCacheMutex.Unlock()
+
+	SetCacheEntry(subDir, "symbolic-ref --short HEAD", "main", now, 60)
+	pNonGit, err := readPersistentNonGitCache(getNonGitCachePath())
+	if err == nil && pNonGit != nil {
+		if _, exists := pNonGit.Entries[normSub]; exists {
+			t.Errorf("expected %q to be removed from persistent non-git-cache.json after positive write", normSub)
+		}
+	}
+}
+
+func TestGitCache_InvalidatedWhenGitDirRemoved(t *testing.T) {
+	tempDir := t.TempDir()
+	cacheRoot := filepath.Join(tempDir, "cache")
+	repoDir := filepath.Join(tempDir, "repo")
+	gitDir := filepath.Join(repoDir, ".git")
+	if err := os.MkdirAll(gitDir, 0755); err != nil {
+		t.Fatalf("failed to create .git dir: %v", err)
+	}
+	if err := os.WriteFile(filepath.Join(gitDir, "HEAD"), []byte("ref: refs/heads/main\n"), 0644); err != nil {
+		t.Fatalf("failed to write HEAD: %v", err)
+	}
+
+	setTestCacheDir(t, cacheRoot)
+	now := time.Now().UnixNano() / int64(time.Millisecond)
+	SetCacheEntry(repoDir, "symbolic-ref --short HEAD", "main", now, 60)
+
+	if out, hit := GetCacheEntry(repoDir, "symbolic-ref --short HEAD", 60); !hit || out != "main" {
+		t.Fatalf("expected initial cache hit with %q, got out=%q hit=%v", "main", out, hit)
+	}
+
+	if err := os.RemoveAll(gitDir); err != nil {
+		t.Fatalf("failed to remove .git dir: %v", err)
+	}
+
+	if out, hit := GetCacheEntry(repoDir, "symbolic-ref --short HEAD", 60); hit {
+		t.Errorf("expected cache miss in memory after .git removal, got hit with %q", out)
+	}
+	ClearGitCache()
+	if out, hit := GetCacheEntry(repoDir, "symbolic-ref --short HEAD", 60); hit {
+		t.Errorf("expected cache miss on disk after .git removal, got hit with %q", out)
+	}
+}
+
+func TestGitCache_SubdirectoriesDoNotClobberEachOther(t *testing.T) {
+	tempDir := t.TempDir()
+	cacheRoot := filepath.Join(tempDir, "cache")
+	repoDir := filepath.Join(tempDir, "repo")
+	subDir := filepath.Join(repoDir, "sub")
+	gitDir := filepath.Join(repoDir, ".git")
+	if err := os.MkdirAll(gitDir, 0755); err != nil {
+		t.Fatalf("failed to create .git dir: %v", err)
+	}
+	if err := os.MkdirAll(subDir, 0755); err != nil {
+		t.Fatalf("failed to create subDir: %v", err)
+	}
+	if err := os.WriteFile(filepath.Join(gitDir, "HEAD"), []byte("ref: refs/heads/main\n"), 0644); err != nil {
+		t.Fatalf("failed to write HEAD: %v", err)
+	}
+
+	setTestCacheDir(t, cacheRoot)
+	now := time.Now().UnixNano() / int64(time.Millisecond)
+	SetCacheEntry(repoDir, "status --porcelain", "root-status", now, 60)
+	SetCacheEntry(subDir, "status --porcelain", "sub-status", now, 60)
+
+	// Clear memory cache so both reads must come from disk.
+	ClearGitCache()
+	rootOut, rootHit := GetCacheEntry(repoDir, "status --porcelain", 60)
+	if !rootHit || rootOut != "root-status" {
+		t.Errorf("root subdir disk entry clobbered: got out=%q hit=%v, want %q", rootOut, rootHit, "root-status")
+	}
+	subOut, subHit := GetCacheEntry(subDir, "status --porcelain", 60)
+	if !subHit || subOut != "sub-status" {
+		t.Errorf("nested subdir disk entry clobbered: got out=%q hit=%v, want %q", subOut, subHit, "sub-status")
+	}
+}
+
+func TestGitCache_VirtualProcesses_ConcurrentRMW(t *testing.T) {
+	tempDir := t.TempDir()
+	cacheRoot := filepath.Join(tempDir, "cache")
+	repoDir := filepath.Join(tempDir, "repo")
+	gitDir := filepath.Join(repoDir, ".git")
+	if err := os.MkdirAll(gitDir, 0755); err != nil {
+		t.Fatalf("failed to create .git dir: %v", err)
+	}
+	if err := os.WriteFile(filepath.Join(gitDir, "HEAD"), []byte("ref: refs/heads/main\n"), 0644); err != nil {
+		t.Fatalf("failed to write HEAD: %v", err)
+	}
+
+	now := time.Now()
+	clock := func() time.Time { return now }
+	procA := newGitCacheStore(cacheRoot, clock)
+	procB := newGitCacheStore(cacheRoot, clock)
+
+	var wg sync.WaitGroup
+	wg.Go(func() {
+		for i := range 20 {
+			cmd := fmt.Sprintf("cmd-a-%d", i)
+			procA.SetCacheEntry(repoDir, cmd, fmt.Sprintf("val-a-%d", i), now.UnixMilli(), 60)
+		}
+	})
+	wg.Go(func() {
+		for i := range 20 {
+			cmd := fmt.Sprintf("cmd-b-%d", i)
+			procB.SetCacheEntry(repoDir, cmd, fmt.Sprintf("val-b-%d", i), now.UnixMilli(), 60)
+		}
+	})
+	wg.Wait()
+
+	reader := newGitCacheStore(cacheRoot, clock)
+	for i := range 20 {
+		cmdA := fmt.Sprintf("cmd-a-%d", i)
+		if out, hit := reader.GetCacheEntry(repoDir, cmdA, 60); !hit || out != fmt.Sprintf("val-a-%d", i) {
+			t.Errorf("missing %s after concurrent RMW: hit=%v out=%q", cmdA, hit, out)
+		}
+		cmdB := fmt.Sprintf("cmd-b-%d", i)
+		if out, hit := reader.GetCacheEntry(repoDir, cmdB, 60); !hit || out != fmt.Sprintf("val-b-%d", i) {
+			t.Errorf("missing %s after concurrent RMW: hit=%v out=%q", cmdB, hit, out)
+		}
+	}
+}
+
+func TestGitCache_VirtualProcesses_PreservesNewerEntry(t *testing.T) {
+	tempDir := t.TempDir()
+	cacheRoot := filepath.Join(tempDir, "cache")
+	repoDir := filepath.Join(tempDir, "repo")
+	gitDir := filepath.Join(repoDir, ".git")
+	if err := os.MkdirAll(gitDir, 0755); err != nil {
+		t.Fatalf("failed to create .git dir: %v", err)
+	}
+	if err := os.WriteFile(filepath.Join(gitDir, "HEAD"), []byte("ref: refs/heads/main\n"), 0644); err != nil {
+		t.Fatalf("failed to write HEAD: %v", err)
+	}
+
+	nowA := time.Unix(1700000010, 0)
+	nowB := nowA.Add(500 * time.Millisecond)
+	clockA := func() time.Time { return nowA }
+	clockB := func() time.Time { return nowB }
+	procA := newGitCacheStore(cacheRoot, clockA)
+	procB := newGitCacheStore(cacheRoot, clockB)
+	ctx := RenderContextDummy{CWD: repoDir, GitCacheTTLSeconds: 60}
+
+	// procA starts earlier at t0, procB starts at t0+500ms and finishes before procA writes at t0+600ms.
+	_, err := procA.RunGit("status --porcelain", ctx, 60, func([]string, string) (string, error) {
+		_, bErr := procB.RunGit("status --porcelain", ctx, 60, func([]string, string) (string, error) {
+			return "newer", nil
+		})
+		if bErr != nil {
+			t.Fatalf("procB.RunGit failed: %v", bErr)
+		}
+		nowA = nowB.Add(100 * time.Millisecond)
+		return "older", nil
+	})
+	if err != nil {
+		t.Fatalf("procA.RunGit failed: %v", err)
+	}
+
+	reader := newGitCacheStore(cacheRoot, clockA)
+	if out, hit := reader.GetCacheEntry(repoDir, "status --porcelain", 60); !hit || out != "newer" {
+		t.Errorf("disk cache overwritten by older RunGit: hit=%v out=%q, want %q", hit, out, "newer")
+	}
+	if out, hit := procA.GetCacheEntry(repoDir, "status --porcelain", 60); !hit || out != "newer" {
+		t.Errorf("procA memory cache not synced to newer entry: hit=%v out=%q, want %q", hit, out, "newer")
 	}
 }

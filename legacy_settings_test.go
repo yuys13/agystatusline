@@ -141,3 +141,63 @@ func TestLoadSettings_LegacyShorthandFallback(t *testing.T) {
 		t.Errorf("Lines mismatch:\ngot:  %+v\nwant: %+v", settings.Lines, wantLines)
 	}
 }
+
+func TestUnmarshalSettingsWithLegacyFallback_FailureAtomicity(t *testing.T) {
+	dst := types.DefaultSettings()
+	dst.Quota.Labels["custom-key"] = "Keep Me"
+	snapshotLabels := map[string]string{}
+	for k, v := range dst.Quota.Labels {
+		snapshotLabels[k] = v
+	}
+
+	// Valid quota.labels entry followed by an invalid lines entry triggers strict error and legacy failure.
+	badTOML := `
+[quota.labels]
+custom-key = "MUTATED"
+lines = [[42]]
+`
+	err := unmarshalSettingsWithLegacyFallback([]byte(badTOML), &dst)
+	if err == nil {
+		t.Fatalf("expected error for invalid TOML payload, got nil")
+	}
+	if !reflect.DeepEqual(dst.Quota.Labels, snapshotLabels) {
+		t.Errorf("dst.Quota.Labels was mutated on error: got %v, want %v", dst.Quota.Labels, snapshotLabels)
+	}
+}
+
+func TestUnmarshalSettingsWithLegacyFallback_RejectsMistypedFields(t *testing.T) {
+	tests := []struct {
+		name    string
+		tomlDoc string
+	}{
+		{
+			name:    "raw field as string",
+			tomlDoc: `lines = [[{ type = "model", raw = "yes" }]]`,
+		},
+		{
+			name:    "type field as int",
+			tomlDoc: `lines = [[{ type = 123 }]]`,
+		},
+		{
+			name:    "key field as bool",
+			tomlDoc: `lines = [[{ type = "quota", key = true }]]`,
+		},
+		{
+			name:    "color field as int",
+			tomlDoc: `lines = [[{ type = "model", color = 42 }]]`,
+		},
+		{
+			name:    "hint field as bool",
+			tomlDoc: `lines = [[{ type = "agent-state", hint = true }]]`,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			dst := types.DefaultSettings()
+			if err := unmarshalSettingsWithLegacyFallback([]byte(tt.tomlDoc), &dst); err == nil {
+				t.Errorf("expected error for mistyped field in %q, got nil", tt.tomlDoc)
+			}
+		})
+	}
+}

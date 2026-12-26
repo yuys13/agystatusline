@@ -2,6 +2,7 @@ package renderer
 
 import (
 	"fmt"
+	"github.com/clipperhouse/uax29/v2/graphemes"
 	"strconv"
 	"strings"
 )
@@ -57,6 +58,28 @@ var colorMap = []ColorEntry{
 	{Name: "bgBrightWhite", DisplayName: "Bright White", IsBackground: true, Ansi16Code: "107", Ansi256Index: 231, TruecolorHex: "eeeeec"},
 }
 
+func parseHexRGB(hexStr string) (RGB, bool) {
+	if len(hexStr) != 6 {
+		return RGB{}, false
+	}
+	for i := range len(hexStr) {
+		c := hexStr[i]
+		isHex := (c >= '0' && c <= '9') || (c >= 'a' && c <= 'f') || (c >= 'A' && c <= 'F')
+		if !isHex {
+			return RGB{}, false
+		}
+	}
+	val, err := strconv.ParseUint(hexStr, 16, 32)
+	if err != nil {
+		return RGB{}, false
+	}
+	return RGB{
+		R: int((val >> 16) & 0xff),
+		G: int((val >> 8) & 0xff),
+		B: int(val & 0xff),
+	}, true
+}
+
 // GetColorAnsiCode returns the raw ANSI escape code for a color.
 func GetColorAnsiCode(colorName string, colorLevel string, isBg bool) string {
 	if colorName == "" {
@@ -103,16 +126,11 @@ func GetColorAnsiCode(colorName string, colorLevel string, isBg bool) string {
 
 	// Handle hex:XXXXXX
 	if strings.HasPrefix(colorName, "hex:") {
-		hexStr := colorName[4:]
-		if len(hexStr) == 6 {
-			var r, g, b int
-			_, err := fmt.Sscanf(hexStr, "%02x%02x%02x", &r, &g, &b)
-			if err == nil {
-				if isBg {
-					return fmt.Sprintf("\x1b[48;2;%d;%d;%dm", r, g, b)
-				}
-				return fmt.Sprintf("\x1b[38;2;%d;%d;%dm", r, g, b)
+		if rgb, ok := parseHexRGB(colorName[4:]); ok {
+			if isBg {
+				return fmt.Sprintf("\x1b[48;2;%d;%d;%dm", rgb.R, rgb.G, rgb.B)
 			}
+			return fmt.Sprintf("\x1b[38;2;%d;%d;%dm", rgb.R, rgb.G, rgb.B)
 		}
 		return ""
 	}
@@ -127,16 +145,28 @@ func GetColorAnsiCode(colorName string, colorLevel string, isBg bool) string {
 				}
 				return fmt.Sprintf("\x1b[38;5;%dm", entry.Ansi256Index)
 			case "truecolor":
-				var r, g, b int
-				if _, err := fmt.Sscanf(entry.TruecolorHex, "%02x%02x%02x", &r, &g, &b); err != nil {
+				rgb, ok := parseHexRGB(entry.TruecolorHex)
+				if !ok {
 					return ""
 				}
 				if isBg {
-					return fmt.Sprintf("\x1b[48;2;%d;%d;%dm", r, g, b)
+					return fmt.Sprintf("\x1b[48;2;%d;%d;%dm", rgb.R, rgb.G, rgb.B)
 				}
-				return fmt.Sprintf("\x1b[38;2;%d;%d;%dm", r, g, b)
+				return fmt.Sprintf("\x1b[38;2;%d;%d;%dm", rgb.R, rgb.G, rgb.B)
 			default: // ansi16
-				return fmt.Sprintf("\x1b[%sm", entry.Ansi16Code)
+				if isBg == entry.IsBackground {
+					return fmt.Sprintf("\x1b[%sm", entry.Ansi16Code)
+				}
+				code, err := strconv.Atoi(entry.Ansi16Code)
+				if err != nil {
+					return ""
+				}
+				if isBg {
+					code += 10
+				} else {
+					code -= 10
+				}
+				return fmt.Sprintf("\x1b[%dm", code)
 			}
 		}
 	}
@@ -237,20 +267,15 @@ func parseGradientStops(spec string) []RGB {
 	for _, p := range parts {
 		p = strings.TrimSpace(p)
 		if strings.HasPrefix(p, "hex:") {
-			hexStr := p[4:]
-			if len(hexStr) == 6 {
-				var r, g, b int
-				if _, err := fmt.Sscanf(hexStr, "%02x%02x%02x", &r, &g, &b); err == nil {
-					stops = append(stops, RGB{R: r, G: g, B: b})
-				}
+			if rgb, ok := parseHexRGB(p[4:]); ok {
+				stops = append(stops, rgb)
 			}
 		} else {
 			// Lookup named colors in map
 			for _, entry := range colorMap {
 				if entry.Name == p && !entry.IsBackground {
-					var r, g, b int
-					if _, err := fmt.Sscanf(entry.TruecolorHex, "%02x%02x%02x", &r, &g, &b); err == nil {
-						stops = append(stops, RGB{R: r, G: g, B: b})
+					if rgb, ok := parseHexRGB(entry.TruecolorHex); ok {
+						stops = append(stops, rgb)
 					}
 					break
 				}
@@ -269,7 +294,12 @@ func rgbToAnsi256(r, g, b int) int {
 	return 16 + 36*qr + 6*qg + qb
 }
 
-// applyGradientToText interpolates colors char-by-char across the string.
+type gradientToken struct {
+	text     string
+	isEscape bool
+}
+
+// applyGradientToText interpolates colors per visible grapheme cluster while passing ANSI escape sequences verbatim.
 func applyGradientToText(text string, stops []RGB, colorLevel string) string {
 	if len(stops) == 0 {
 		return text
@@ -279,24 +309,50 @@ func applyGradientToText(text string, stops []RGB, colorLevel string) string {
 		return wrapSolidColor(text, first, colorLevel)
 	}
 
-	runes := []rune(text)
-	length := len(runes)
-	if length == 0 {
-		return ""
+	var tokens []gradientToken
+	visibleCount := 0
+	for idx := 0; idx < len(text); {
+		if esc, ok := parseEscape(text, idx); ok {
+			tokens = append(tokens, gradientToken{text: esc.sequence, isEscape: true})
+			idx = esc.nextIndex
+			continue
+		}
+
+		segEnd := len(text)
+		for scan := idx + 1; scan < len(text); scan++ {
+			if text[scan] == '\x1b' || strings.HasPrefix(text[scan:], "\u009b") {
+				if _, ok := parseEscape(text, scan); ok {
+					segEnd = scan
+					break
+				}
+			}
+		}
+
+		g := graphemes.FromString(text[idx:segEnd])
+		for g.Next() {
+			tokens = append(tokens, gradientToken{text: g.Value()})
+			visibleCount++
+		}
+		idx = segEnd
+	}
+
+	if visibleCount == 0 {
+		return text
 	}
 
 	var builder strings.Builder
-	for i, r := range runes {
-		// Calculate position in gradient (float between 0.0 and 1.0)
-		var t float64
-		if length > 1 {
-			t = float64(i) / float64(length-1)
-		} else {
-			t = 0.0
+	visibleIdx := 0
+	numSegments := len(stops) - 1
+	for _, tok := range tokens {
+		if tok.isEscape {
+			builder.WriteString(tok.text)
+			continue
 		}
 
-		// Find the segment between two stops
-		numSegments := len(stops) - 1
+		var t float64
+		if visibleCount > 1 {
+			t = float64(visibleIdx) / float64(visibleCount-1)
+		}
 		scaledT := t * float64(numSegments)
 		segmentIndex := int(scaledT)
 		if segmentIndex >= numSegments {
@@ -307,19 +363,18 @@ func applyGradientToText(text string, stops []RGB, colorLevel string) string {
 		c1 := stops[segmentIndex]
 		c2 := stops[segmentIndex+1]
 
-		// Interpolate RGB
 		ir := int(float64(c1.R) + float64(c2.R-c1.R)*localT)
 		ig := int(float64(c1.G) + float64(c2.G-c1.G)*localT)
 		ib := int(float64(c1.B) + float64(c2.B-c1.B)*localT)
 
 		if colorLevel == "truecolor" {
-			_, _ = fmt.Fprintf(&builder, "\x1b[38;2;%d;%d;%dm%c", ir, ig, ib, r)
+			_, _ = fmt.Fprintf(&builder, "\x1b[38;2;%d;%d;%dm%s", ir, ig, ib, tok.text)
 		} else { // ansi256
 			code := rgbToAnsi256(ir, ig, ib)
-			_, _ = fmt.Fprintf(&builder, "\x1b[38;5;%dm%c", code, r)
+			_, _ = fmt.Fprintf(&builder, "\x1b[38;5;%dm%s", code, tok.text)
 		}
+		visibleIdx++
 	}
-	// Return string with reset at the end
 	return builder.String()
 }
 

@@ -1,6 +1,7 @@
 package types
 
 import (
+	"bytes"
 	"encoding/json"
 	"testing"
 )
@@ -54,6 +55,13 @@ func FuzzParseStatusJSON(f *testing.F) {
 		var roundTrip StatusJSON
 		if err := json.Unmarshal(marshaled, &roundTrip); err != nil {
 			t.Fatalf("json.Unmarshal(marshaled) failed: %v (json=%s)", err, string(marshaled))
+		}
+		remarshaled, err := json.Marshal(roundTrip)
+		if err != nil {
+			t.Fatalf("json.Marshal(roundTrip) failed: %v", err)
+		}
+		if !bytes.Equal(marshaled, remarshaled) {
+			t.Fatalf("JSON round-trip mismatch:\nfirst:  %s\nsecond: %s", string(marshaled), string(remarshaled))
 		}
 	})
 }

@@ -172,8 +172,8 @@ func runMain(args []string, stdin io.Reader, stdout, stderr io.Writer, isTermina
 		IsPreview:          false,
 		Minimalist:         settings.General.Minimalist,
 		GitCacheTTLSeconds: settings.General.GitCacheTTL,
-		GitProvider:        widgets.NewGitProvider(status.CWD, settings.General.GitCacheTTL),
 	}
+	ctx.GitProvider = widgets.NewGitProvider(utils.ResolveGitCwd(ctx), settings.General.GitCacheTTL)
 
 	lines := renderer.RenderStatusLines(settings, ctx)
 	for _, line := range lines {

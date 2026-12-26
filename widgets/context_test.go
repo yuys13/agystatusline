@@ -1,6 +1,7 @@
 package widgets
 
 import (
+	"math"
 	"strings"
 	"testing"
 
@@ -183,20 +184,30 @@ func TestContextBarWidget_Percentages(t *testing.T) {
 	pct100 := 100.0
 	pct150 := 150.0
 
+	pctHuge := 1e18
+	pctNaN := math.NaN()
+	pctPosInf := math.Inf(1)
+	pctNegInf := math.Inf(-1)
+
 	testCases := []struct {
-		name          string
-		pct           *float64
-		expectedTitle string
-		expectedColor string
+		name              string
+		pct               *float64
+		expectedTitle     string
+		expectedBarPrefix string
+		expectedColor     string
 	}{
-		{"Negative percentage", &pctNegative, "ctx", "brightWhite"},
-		{"Zero percentage", &pctZero, "ctx", "brightWhite"},
-		{"59.9% percentage", &pct59, "ctx", "brightWhite"},
-		{"60.0% percentage", &pct60, "ctx", "brightYellow"},
-		{"89.9% percentage", &pct89, "ctx", "brightYellow"},
-		{"90.0% percentage", &pct90, "ctx", "brightRed"},
-		{"100% percentage", &pct100, "ctx", "brightRed"},
-		{"150% percentage", &pct150, "ctx", "brightRed"},
+		{"Negative percentage", &pctNegative, "ctx", "··············· -25.5%", "brightWhite"},
+		{"Zero percentage", &pctZero, "ctx", "··············· 0.0%", "brightWhite"},
+		{"59.9% percentage", &pct59, "ctx", "", "brightWhite"},
+		{"60.0% percentage", &pct60, "ctx", "█████████······ 60.0%", "brightYellow"},
+		{"89.9% percentage", &pct89, "ctx", "", "brightYellow"},
+		{"90.0% percentage", &pct90, "ctx", "", "brightRed"},
+		{"100% percentage", &pct100, "ctx", "███████████████ 100.0%", "brightRed"},
+		{"150% percentage", &pct150, "ctx", "███████████████ 150.0%", "brightRed"},
+		{"Huge percentage (1e18)", &pctHuge, "ctx", "███████████████ ", "brightRed"},
+		{"+Inf percentage", &pctPosInf, "ctx", "███████████████ +Inf%", "brightRed"},
+		{"-Inf percentage", &pctNegInf, "ctx", "··············· -Inf%", "brightWhite"},
+		{"NaN percentage", &pctNaN, "ctx", "··············· NaN%", "brightWhite"},
 	}
 
 	for _, tc := range testCases {
@@ -217,6 +228,9 @@ func TestContextBarWidget_Percentages(t *testing.T) {
 			}
 			if body == "" {
 				t.Errorf("Expected non-empty body for pct %v", tc.pct)
+			}
+			if tc.expectedBarPrefix != "" && !strings.HasPrefix(body, tc.expectedBarPrefix) {
+				t.Errorf("Expected body prefix %q, got %q", tc.expectedBarPrefix, body)
 			}
 			color := w.GetBodyColor(types.WidgetItem{Type: "context-bar"}, ctx)
 			if color != tc.expectedColor {
