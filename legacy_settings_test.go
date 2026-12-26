@@ -143,25 +143,43 @@ func TestLoadSettings_LegacyShorthandFallback(t *testing.T) {
 }
 
 func TestUnmarshalSettingsWithLegacyFallback_FailureAtomicity(t *testing.T) {
-	dst := types.DefaultSettings()
-	dst.Quota.Labels["custom-key"] = "Keep Me"
-	snapshotLabels := map[string]string{}
-	for k, v := range dst.Quota.Labels {
-		snapshotLabels[k] = v
-	}
-
-	// Valid quota.labels entry followed by an invalid lines entry triggers strict error and legacy failure.
-	badTOML := `
+	tests := []struct {
+		name    string
+		tomlDoc string
+	}{
+		{
+			name: "toml unmarshal failure under quota.labels",
+			tomlDoc: `
 [quota.labels]
 custom-key = "MUTATED"
 lines = [[42]]
-`
-	err := unmarshalSettingsWithLegacyFallback([]byte(badTOML), &dst)
-	if err == nil {
-		t.Fatalf("expected error for invalid TOML payload, got nil")
+`,
+		},
+		{
+			name: "legacy widget item parse failure with top-level lines",
+			tomlDoc: `
+lines = [[42]]
+
+[quota.labels]
+custom-key = "MUTATED"
+`,
+		},
 	}
-	if !reflect.DeepEqual(dst.Quota.Labels, snapshotLabels) {
-		t.Errorf("dst.Quota.Labels was mutated on error: got %v, want %v", dst.Quota.Labels, snapshotLabels)
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			dst := types.DefaultSettings()
+			dst.Quota.Labels["custom-key"] = "Keep Me"
+			before := cloneSettings(dst)
+
+			err := unmarshalSettingsWithLegacyFallback([]byte(tt.tomlDoc), &dst)
+			if err == nil {
+				t.Fatalf("expected error for invalid TOML payload, got nil")
+			}
+			if !reflect.DeepEqual(dst, before) {
+				t.Errorf("dst was mutated on error:\ngot:  %+v\nwant: %+v", dst, before)
+			}
+		})
 	}
 }
 

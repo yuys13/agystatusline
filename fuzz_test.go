@@ -18,6 +18,7 @@ func FuzzUnmarshalSettingsWithLegacyFallback(f *testing.F) {
 		[]byte(`lines = [[42]]`),
 		[]byte(`lines = [[{ type = "model", raw = "yes" }]]`),
 		[]byte("[quota.labels]\ngemini-5h = \"X\"\nlines = [[42]]\n"),
+		[]byte("lines = [[42]]\n[quota.labels]\ngemini-5h = \"X\"\n"),
 		[]byte(``),
 	}
 	for _, s := range seeds {

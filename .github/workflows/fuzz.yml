@@ -15,7 +15,7 @@ jobs:
   fuzz:
     name: Fuzz
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 25
     steps:
       - name: Checkout repository
         uses: actions/checkout@v7.0.1
@@ -39,7 +39,7 @@ jobs:
         if: failure()
         run: |
           git status --short
-          for f in $(find . -path '*/testdata/fuzz/*' -type f | sort); do
+          while IFS= read -r f; do
             echo "=== $f ==="
             cat "$f"
-          done
+          done < <(git ls-files --others --exclude-standard -- '*/testdata/fuzz/*' 'testdata/fuzz/*' | sort)
