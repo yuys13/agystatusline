@@ -52,6 +52,7 @@ const (
 	GitCacheSchemaVersion    = 1
 	NonGitCacheSchemaVersion = 1
 	maxNonGitCacheEntries    = 256
+	defaultCacheLockTimeout  = 50 * time.Millisecond
 )
 
 type gitCacheStore struct {
@@ -61,6 +62,7 @@ type gitCacheStore struct {
 	nonGitCache     map[string]NonGitCacheEntryInternal
 	gitCacheMutex   sync.Mutex
 	nowFunc         func() time.Time
+	lockTimeout     time.Duration
 }
 
 func newGitCacheStore(dir string, nowFn func() time.Time) *gitCacheStore {
@@ -72,6 +74,7 @@ func newGitCacheStore(dir string, nowFn func() time.Time) *gitCacheStore {
 		gitCommandCache: make(map[string]GitCacheEntryInternal),
 		nonGitCache:     make(map[string]NonGitCacheEntryInternal),
 		nowFunc:         nowFn,
+		lockTimeout:     defaultCacheLockTimeout,
 	}
 }
 
@@ -369,7 +372,7 @@ func checkNonGitEntryFresh(normalizedDir string, entry NonGitCacheEntryInternal,
 
 func (s *gitCacheStore) removePersistentNonGitEntry(normalizedDir string) {
 	nonGitPath := s.getNonGitCachePath()
-	withCacheFileLock(nonGitPath, func() {
+	withCacheFileLock(nonGitPath, s.lockTimeout, func() {
 		pCache, readErr := readPersistentNonGitCache(nonGitPath)
 		if readErr != nil || pCache == nil {
 			return
@@ -596,7 +599,7 @@ func (s *gitCacheStore) setCacheEntryWithSnapshot(
 			delete(s.nonGitCache, normalizedDir)
 		}
 
-		withCacheFileLock(metadata.CachePath, func() {
+		withCacheFileLock(metadata.CachePath, s.lockTimeout, func() {
 			pCache, _ := readPersistentCache(metadata.CachePath)
 			if pCache == nil || pCache.CWD != normalizedDir {
 				pCache = &PersistentGitCacheInternal{
@@ -634,7 +637,7 @@ func (s *gitCacheStore) setCacheEntryWithSnapshot(
 			s.nonGitCache[normalizedDir] = nonGitEntry
 
 			nonGitPath := s.getNonGitCachePath()
-			withCacheFileLock(nonGitPath, func() {
+			withCacheFileLock(nonGitPath, s.lockTimeout, func() {
 				pCache, _ := readPersistentNonGitCache(nonGitPath)
 				if pCache == nil {
 					pCache = &PersistentNonGitCacheInternal{

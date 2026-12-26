@@ -10,15 +10,16 @@ import (
 	"time"
 )
 
-const (
-	cacheLockTimeout  = 50 * time.Millisecond
-	cacheLockInterval = 200 * time.Microsecond
-)
+const cacheLockInterval = 200 * time.Microsecond
 
 // withCacheFileLock executes fn while holding an exclusive best-effort flock on
-// cachePath+".lock". If the lock cannot be created or acquired within the retry
-// window, fn is skipped so disk writes fail gracefully without blocking the CLI.
-func withCacheFileLock(cachePath string, fn func()) {
+// cachePath+".lock". If the lock cannot be created or acquired within timeout,
+// fn is skipped so disk writes fail gracefully without blocking the CLI.
+func withCacheFileLock(cachePath string, timeout time.Duration, fn func()) {
+	if timeout <= 0 {
+		timeout = defaultCacheLockTimeout
+	}
+
 	dir := filepath.Dir(cachePath)
 	if err := os.MkdirAll(dir, 0755); err != nil {
 		return
@@ -34,7 +35,7 @@ func withCacheFileLock(cachePath string, fn func()) {
 	}()
 
 	fd := int(lockFile.Fd())
-	deadline := time.Now().Add(cacheLockTimeout)
+	deadline := time.Now().Add(timeout)
 	for {
 		err = syscall.Flock(fd, syscall.LOCK_EX|syscall.LOCK_NB)
 		if err == nil {

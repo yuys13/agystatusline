@@ -1813,6 +1813,10 @@ func TestGitCache_VirtualProcesses_ConcurrentRMW(t *testing.T) {
 	clock := func() time.Time { return now }
 	procA := newGitCacheStore(cacheRoot, clock)
 	procB := newGitCacheStore(cacheRoot, clock)
+	// Use a generous lock timeout so slow CI filesystems test flock RMW
+	// atomicity rather than flaking against the 50ms CLI latency budget.
+	procA.lockTimeout = 5 * time.Second
+	procB.lockTimeout = 5 * time.Second
 
 	var wg sync.WaitGroup
 	wg.Go(func() {
