@@ -5,13 +5,14 @@ import (
 	"fmt"
 
 	"github.com/yuys13/agystatusline/types"
+	"github.com/yuys13/agystatusline/utils"
 )
 
 func getGitProvider(ctx types.RenderContext) types.GitDataProvider {
 	if ctx.GitProvider != nil {
 		return ctx.GitProvider
 	}
-	return NewGitProvider(ctx.GetCwd(), ctx.GitCacheTTLSeconds)
+	return NewGitProvider(utils.ResolveGitCwd(ctx), ctx.GitCacheTTLSeconds)
 }
 
 // GitBranchWidget displays the current Git branch name.

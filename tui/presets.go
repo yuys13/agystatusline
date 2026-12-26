@@ -24,6 +24,14 @@ type choiceItem struct {
 	value string
 }
 
+var defaultThemes = func() []choiceItem {
+	items := make([]choiceItem, len(themesList))
+	for i, t := range themesList {
+		items[i] = choiceItem{name: t, value: t}
+	}
+	return items
+}()
+
 var defaultSeparators = []choiceItem{
 	{name: "None", value: ""},
 	{name: "Arrow (\uE0B0)", value: "\uE0B0"},

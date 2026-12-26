@@ -228,9 +228,13 @@ func TestGetColorAnsiCode_InvalidColorsAndLevels(t *testing.T) {
 		"hex:123",
 		"hex:ZZZZZZ",
 		"hex:1234567",
+		"hex:-10000",
+		"hex: 1 2 3",
+		"hex:+12345",
 		"gradient:",
 		"gradient:invalid",
 		"gradient:hex:123",
+		"gradient:hex:-10000",
 		"nonexistent_color",
 		"",
 	}
@@ -249,19 +253,88 @@ func TestGetColorAnsiCode_InvalidColorsAndLevels(t *testing.T) {
 	}
 }
 
+func TestGetColorAnsiCode_Ansi16BgFgConsistency(t *testing.T) {
+	tests := []struct {
+		name      string
+		colorName string
+		isBg      bool
+		want      string
+	}{
+		{"fg name requested as bg", "red", true, "\x1b[41m"},
+		{"bright fg name requested as bg", "brightRed", true, "\x1b[101m"},
+		{"bg name requested as fg", "bgRed", false, "\x1b[31m"},
+		{"bright bg name requested as fg", "bgBrightCyan", false, "\x1b[96m"},
+		{"fg name requested as fg", "blue", false, "\x1b[34m"},
+		{"bg name requested as bg", "bgBlue", true, "\x1b[44m"},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			got := GetColorAnsiCode(tc.colorName, "ansi16", tc.isBg)
+			if got != tc.want {
+				t.Errorf("GetColorAnsiCode(%q, %q, %v) = %q, want %q", tc.colorName, "ansi16", tc.isBg, got, tc.want)
+			}
+		})
+	}
+}
+
 func TestApplyGradientToText_WithAnsiSequences(t *testing.T) {
 	stops := parseGradientStops("gradient:red,blue")
-	plainText := "Hello World"
-	res := applyGradientToText(plainText, stops, "truecolor")
+	tests := []struct {
+		name       string
+		input      string
+		wantPlain  string
+		wantSubstr string
+	}{
+		{
+			name:      "plain text",
+			input:     "Hello World",
+			wantPlain: "Hello World",
+		},
+		{
+			name:       "SGR styled text preserves escape sequence",
+			input:      "\x1b[1mHi\x1b[0m!",
+			wantPlain:  "Hi!",
+			wantSubstr: "\x1b[1m",
+		},
+		{
+			name:       "OSC 8 hyperlink preserves link sequence intact",
+			input:      RenderOsc8Link("https://example.com/a", "Link"),
+			wantPlain:  "Link",
+			wantSubstr: "\x1b]8;;https://example.com/a\x1b\\",
+		},
+		{
+			name:       "ZWJ emoji stays intact as single grapheme",
+			input:      "A👨‍👩‍👧‍👦B",
+			wantPlain:  "A👨‍👩‍👧‍👦B",
+			wantSubstr: "👨‍👩‍👧‍👦",
+		},
+		{
+			name:       "VS16 emoji stays intact as single grapheme",
+			input:      "⚠️ok",
+			wantPlain:  "⚠️ok",
+			wantSubstr: "⚠️",
+		},
+		{
+			name:      "escape-only input returned unchanged",
+			input:     "\x1b[31m\x1b[0m",
+			wantPlain: "",
+		},
+	}
 
-	if res == "" {
-		t.Fatalf("Expected non-empty result from applyGradientToText")
-	}
-	if !strings.Contains(StripAnsi(res), "Hello World") {
-		t.Errorf("Expected gradient text to retain visible characters 'Hello World', got %q", StripAnsi(res))
-	}
-	if GetVisibleWidth(res) != GetVisibleWidth(plainText) {
-		t.Errorf("Expected visible width %d, got %d for gradient text", GetVisibleWidth(plainText), GetVisibleWidth(res))
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			res := applyGradientToText(tc.input, stops, "truecolor")
+			if gotPlain := StripAnsi(res); gotPlain != tc.wantPlain {
+				t.Errorf("StripAnsi(applyGradientToText(%q)) = %q, want %q (raw=%q)", tc.input, gotPlain, tc.wantPlain, res)
+			}
+			if gotW, wantW := GetVisibleWidth(res), GetVisibleWidth(tc.input); gotW != wantW {
+				t.Errorf("GetVisibleWidth(res) = %d, want %d (raw=%q)", gotW, wantW, res)
+			}
+			if tc.wantSubstr != "" && !strings.Contains(res, tc.wantSubstr) {
+				t.Errorf("expected output to preserve %q intact, got %q", tc.wantSubstr, res)
+			}
+		})
 	}
 }
 

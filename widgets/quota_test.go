@@ -3,7 +3,9 @@ package widgets
 import (
 	"fmt"
 	"math"
+	"math/rand/v2"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 	"unicode/utf8"
@@ -417,6 +419,10 @@ func TestFormatResetInSeconds(t *testing.T) {
 		{"3660 seconds (1h 1m)", ptr(3660), "1h 1m"},
 		{"86400 seconds (1d)", ptr(86400), "1d"},
 		{"90000 seconds (1d 1h)", ptr(90000), "1d 1h"},
+		{"NaN seconds", ptr(math.NaN()), "0s"},
+		{"-Inf seconds", ptr(math.Inf(-1)), "0s"},
+		{"+Inf seconds saturates to MaxInt64", ptr(math.Inf(1)), "106751991167300d 15h"},
+		{"Overflow float (1e25) saturates to MaxInt64", ptr(1e25), "106751991167300d 15h"},
 	}
 
 	for _, tt := range tests {
@@ -633,6 +639,30 @@ func TestQuotaWidgets_ExtremeBoundaryValues(t *testing.T) {
 				wantTitle:      "Gemini 5h",
 				wantBodyPrefix: "-Inf%",
 				wantColor:      "brightWhite",
+			},
+			{
+				name:           "Huge fraction (1e18) on Quota Bar",
+				widgetType:     "quota-bar-5h",
+				quotaInfo:      types.QuotaInfo{RemainingFraction: new(1e18)},
+				wantTitle:      "Gemini 5h",
+				wantBodyPrefix: "██████████ ",
+				wantColor:      "brightGreen",
+			},
+			{
+				name:           "+Inf fraction on Quota Bar",
+				widgetType:     "quota-bar-5h",
+				quotaInfo:      types.QuotaInfo{RemainingFraction: &infVal},
+				wantTitle:      "Gemini 5h",
+				wantBodyPrefix: "██████████ +Inf%",
+				wantColor:      "brightGreen",
+			},
+			{
+				name:           "-Inf fraction on Quota Bar",
+				widgetType:     "quota-bar-5h",
+				quotaInfo:      types.QuotaInfo{RemainingFraction: &negInfVal},
+				wantTitle:      "Gemini 5h",
+				wantBodyPrefix: "·········· -Inf%",
+				wantColor:      "brightRed",
 			},
 		}
 
@@ -972,5 +1002,98 @@ func TestQuotaAllWidgets_Registry(t *testing.T) {
 	}
 	if qba.GetDefaultColor() != "brightGreen" {
 		t.Errorf("Expected default color 'brightGreen', got %q", qba.GetDefaultColor())
+	}
+}
+
+func TestOrderedQuotaKeys_Properties(t *testing.T) {
+	universe := []string{
+		"gemini-5h",
+		"gemini-weekly",
+		"gemini-argon-wtu-weekly",
+		"3p-5h",
+		"3p-weekly",
+		"alpha",
+		"beta",
+		"zeta",
+		"rpc",
+	}
+	rng := rand.New(rand.NewPCG(42, 1337))
+
+	for trial := range 200 {
+		quotaMap := make(map[string]types.QuotaInfo)
+		for _, k := range universe {
+			if rng.IntN(2) == 0 {
+				quotaMap[k] = types.QuotaInfo{}
+			}
+		}
+
+		var order []string
+		if rng.IntN(4) != 0 { // 25% nil (default order), 75% explicit (may be empty)
+			n := rng.IntN(len(universe) + 3)
+			order = make([]string, n)
+			for i := range n {
+				order[i] = universe[rng.IntN(len(universe))]
+			}
+		}
+
+		excludeLen := rng.IntN(4)
+		exclude := make([]string, excludeLen)
+		excludedSet := make(map[string]bool, excludeLen)
+		for i := range excludeLen {
+			k := universe[rng.IntN(len(universe))]
+			exclude[i] = k
+			excludedSet[k] = true
+		}
+
+		cfg := types.QuotaConfig{Order: order, Exclude: exclude}
+		got := OrderedQuotaKeys(quotaMap, cfg)
+
+		// 1. Determinism across repeated calls.
+		gotAgain := OrderedQuotaKeys(quotaMap, cfg)
+		if !reflect.DeepEqual(got, gotAgain) {
+			t.Fatalf("trial %d: non-deterministic output: %v vs %v", trial, got, gotAgain)
+		}
+
+		// 2. No duplicates and exact set equality with dom(quotaMap) \ Exclude.
+		wantSet := make(map[string]bool)
+		for k := range quotaMap {
+			if !excludedSet[k] {
+				wantSet[k] = true
+			}
+		}
+		seen := make(map[string]int, len(got))
+		for i, k := range got {
+			if _, dup := seen[k]; dup {
+				t.Fatalf("trial %d: duplicate key %q in %v", trial, k, got)
+			}
+			if !wantSet[k] {
+				t.Fatalf("trial %d: unexpected key %q in %v (wantSet=%v)", trial, k, got, wantSet)
+			}
+			seen[k] = i
+		}
+		if len(seen) != len(wantSet) {
+			t.Fatalf("trial %d: set size mismatch: got %v (len %d), wantSet %v (len %d)", trial, got, len(seen), wantSet, len(wantSet))
+		}
+
+		// 3. Relative order preserved for keys in effective order (first occurrence), followed by sorted remaining keys.
+		effectiveOrder := order
+		if effectiveOrder == nil {
+			effectiveOrder = types.DefaultQuotaOrder()
+		}
+		inOrder := make(map[string]bool)
+		var expectedOrderPrefix []string
+		for _, k := range effectiveOrder {
+			if wantSet[k] && !inOrder[k] {
+				inOrder[k] = true
+				expectedOrderPrefix = append(expectedOrderPrefix, k)
+			}
+		}
+		if len(got) < len(expectedOrderPrefix) || !slices.Equal(got[:len(expectedOrderPrefix)], expectedOrderPrefix) {
+			t.Fatalf("trial %d: order prefix mismatch: got %v, want prefix %v", trial, got, expectedOrderPrefix)
+		}
+		remaining := got[len(expectedOrderPrefix):]
+		if !slices.IsSorted(remaining) {
+			t.Fatalf("trial %d: remaining keys not sorted: %v", trial, remaining)
+		}
 	}
 }

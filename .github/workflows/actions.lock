@@ -8,6 +8,9 @@ workflows:
         - 'actions/setup-go@v7.1.0'
         - 'golangci/golangci-lint-action@v9.3.0'
         - 'k1low/octocov-action@v1.5.2'
+    '.github/workflows/fuzz.yml':
+        - 'actions/checkout@v7.0.1'
+        - 'actions/setup-go@v7.1.0'
     '.github/workflows/nix-diff.yml':
         - 'actions/checkout@v7.0.1'
         - 'cachix/install-nix-action@v32.1.1'

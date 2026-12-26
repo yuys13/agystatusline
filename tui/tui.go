@@ -23,6 +23,7 @@ type Model struct {
 	settings        types.Settings
 	configPath      string
 	loadError       string
+	saveError       string
 	activeMenu      string
 	cursor          int
 	quitting        bool
@@ -35,6 +36,7 @@ type Model struct {
 	selectedLine    int
 	itemIndex       int
 	moveMode        bool
+	themes          []choiceItem
 	separators      []choiceItem
 	startCaps       []choiceItem
 	endCaps         []choiceItem
@@ -42,13 +44,7 @@ type Model struct {
 
 func NewModel(settings types.Settings, configPath string, loadError ...string) Model {
 	settings.ApplyDefaults()
-	initialThemeIndex := 0
-	for i, t := range themesList {
-		if t == settings.Powerline.Theme {
-			initialThemeIndex = i
-			break
-		}
-	}
+	themes, initialThemeIndex := initChoiceList(defaultThemes, settings.Powerline.Theme, false)
 
 	separators, initialSeparatorIndex := initChoiceList(defaultSeparators, settings.Powerline.Separator, true)
 	startCaps, initialStartCapIndex := initChoiceList(defaultStartCaps, settings.Powerline.StartCaps, false)
@@ -80,6 +76,7 @@ func NewModel(settings types.Settings, configPath string, loadError ...string) M
 		startCapIndex:   initialStartCapIndex,
 		endCapIndex:     initialEndCapIndex,
 		colorLevelIndex: initialColorLevelIndex,
+		themes:          themes,
 		separators:      separators,
 		startCaps:       startCaps,
 		endCaps:         endCaps,

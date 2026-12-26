@@ -141,3 +141,81 @@ func TestLoadSettings_LegacyShorthandFallback(t *testing.T) {
 		t.Errorf("Lines mismatch:\ngot:  %+v\nwant: %+v", settings.Lines, wantLines)
 	}
 }
+
+func TestUnmarshalSettingsWithLegacyFallback_FailureAtomicity(t *testing.T) {
+	tests := []struct {
+		name    string
+		tomlDoc string
+	}{
+		{
+			name: "toml unmarshal failure under quota.labels",
+			tomlDoc: `
+[quota.labels]
+custom-key = "MUTATED"
+lines = [[42]]
+`,
+		},
+		{
+			name: "legacy widget item parse failure with top-level lines",
+			tomlDoc: `
+lines = [[42]]
+
+[quota.labels]
+custom-key = "MUTATED"
+`,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			dst := types.DefaultSettings()
+			dst.Quota.Labels["custom-key"] = "Keep Me"
+			before := cloneSettings(dst)
+
+			err := unmarshalSettingsWithLegacyFallback([]byte(tt.tomlDoc), &dst)
+			if err == nil {
+				t.Fatalf("expected error for invalid TOML payload, got nil")
+			}
+			if !reflect.DeepEqual(dst, before) {
+				t.Errorf("dst was mutated on error:\ngot:  %+v\nwant: %+v", dst, before)
+			}
+		})
+	}
+}
+
+func TestUnmarshalSettingsWithLegacyFallback_RejectsMistypedFields(t *testing.T) {
+	tests := []struct {
+		name    string
+		tomlDoc string
+	}{
+		{
+			name:    "raw field as string",
+			tomlDoc: `lines = [[{ type = "model", raw = "yes" }]]`,
+		},
+		{
+			name:    "type field as int",
+			tomlDoc: `lines = [[{ type = 123 }]]`,
+		},
+		{
+			name:    "key field as bool",
+			tomlDoc: `lines = [[{ type = "quota", key = true }]]`,
+		},
+		{
+			name:    "color field as int",
+			tomlDoc: `lines = [[{ type = "model", color = 42 }]]`,
+		},
+		{
+			name:    "hint field as bool",
+			tomlDoc: `lines = [[{ type = "agent-state", hint = true }]]`,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			dst := types.DefaultSettings()
+			if err := unmarshalSettingsWithLegacyFallback([]byte(tt.tomlDoc), &dst); err == nil {
+				t.Errorf("expected error for mistyped field in %q, got nil", tt.tomlDoc)
+			}
+		})
+	}
+}

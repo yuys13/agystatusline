@@ -2,8 +2,8 @@ package widgets
 
 import (
 	"fmt"
+	"math"
 	"slices"
-	"strings"
 
 	"github.com/yuys13/agystatusline/types"
 )
@@ -12,7 +12,16 @@ func formatResetInSeconds(resetInSeconds *float64) string {
 	if resetInSeconds == nil {
 		return ""
 	}
-	secs := max(int(*resetInSeconds), 0)
+	v := *resetInSeconds
+	if math.IsNaN(v) || v <= 0 {
+		return "0s"
+	}
+	var secs int64
+	if math.IsInf(v, 1) || v >= float64(math.MaxInt64) {
+		secs = math.MaxInt64
+	} else {
+		secs = int64(v)
+	}
 	if secs < 60 {
 		return fmt.Sprintf("%ds", secs)
 	} else if secs < 3600 {
@@ -228,30 +237,7 @@ func (q *QuotaBarWidget) Render(item types.WidgetItem, ctx types.RenderContext, 
 	}
 
 	pct := *quota.RemainingFraction * 100.0
-	pctInt := int(pct)
-	barLen := 10
-	filled := min(barLen, max(0, pctInt*barLen/100))
-	remainder := (pctInt * barLen) % 100
-
-	var barBuilder strings.Builder
-	for i := range barLen {
-		if i < filled {
-			barBuilder.WriteString("█")
-		} else if i == filled && remainder > 0 {
-			if remainder >= 75 {
-				barBuilder.WriteString("▓")
-			} else if remainder >= 50 {
-				barBuilder.WriteString("▒")
-			} else if remainder >= 25 {
-				barBuilder.WriteString("░")
-			} else {
-				barBuilder.WriteString("·")
-			}
-		} else {
-			barBuilder.WriteString("·")
-		}
-	}
-	bar := barBuilder.String()
+	bar := renderProgressBar(pct, 10)
 
 	pctFmt := fmt.Sprintf("%.1f%%", pct)
 

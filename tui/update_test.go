@@ -1153,16 +1153,98 @@ func TestTUI_UpdateMain_SaveFailure(t *testing.T) {
 	}
 	m.configPath = filepath.Join(invalidFile, "settings.toml")
 
-	updatedModel, quitCmd := m.Update(keyCode(tea.KeyEnter))
+	updatedModel, cmd := m.Update(keyCode(tea.KeyEnter))
 	mSaveErr := updatedModel.(Model)
 	if mSaveErr.saved {
 		t.Errorf("Expected saved to be false on save error")
 	}
-	if !mSaveErr.quitting {
-		t.Errorf("Expected quitting to be true on save error exit")
+	if mSaveErr.quitting {
+		t.Errorf("Expected quitting to remain false on save error")
 	}
-	if quitCmd == nil {
-		t.Errorf("Expected Quit command when Save & Exit fails")
+	if cmd != nil {
+		t.Errorf("Expected nil command on save error, got %v", cmd)
+	}
+	if mSaveErr.activeMenu != menuMain {
+		t.Errorf("Expected activeMenu to remain %q, got %q", menuMain, mSaveErr.activeMenu)
+	}
+	if mSaveErr.saveError == "" {
+		t.Fatalf("Expected saveError to be populated on save error")
+	}
+	if viewStr := renderer.StripAnsi(mSaveErr.View().Content); !strings.Contains(viewStr, mSaveErr.saveError) {
+		t.Errorf("Expected main menu view to display saveError %q, got:\n%s", mSaveErr.saveError, viewStr)
+	}
+
+	// Next key press clears saveError and allows navigating to Discard & Exit.
+	nextModel, _ := mSaveErr.Update(keyCode(tea.KeyDown))
+	mAfterKey := nextModel.(Model)
+	if mAfterKey.saveError != "" {
+		t.Errorf("Expected saveError to be cleared on next key press, got %q", mAfterKey.saveError)
+	}
+	if mAfterKey.cursor != 4 {
+		t.Errorf("Expected cursor to move to Discard & Exit (4), got %d", mAfterKey.cursor)
+	}
+
+	exitModel, quitCmd := mAfterKey.Update(keyCode(tea.KeyEnter))
+	mExit := exitModel.(Model)
+	if !mExit.quitting || quitCmd == nil || mExit.saved {
+		t.Errorf("Expected clean discard exit after save failure, got quitting=%v saved=%v cmd=%v", mExit.quitting, mExit.saved, quitCmd)
+	}
+}
+
+func TestTUI_UpdateCorruptedConfig_ReloadResetsState(t *testing.T) {
+	custom := types.DefaultSettings()
+	custom.Powerline.Theme = "custom-theme"
+	custom.Powerline.Separator = "♦"
+	custom.Powerline.StartCaps = "<<"
+	custom.Powerline.EndCaps = ">>"
+	custom.General.ColorLevel = 3
+
+	m := NewModel(custom, "/tmp/settings.toml", "corrupt")
+	m.cursor = 0 // Load Default Settings
+
+	next, cmd := m.Update(keyCode(tea.KeyEnter))
+	if cmd != nil {
+		t.Fatalf("expected nil cmd, got %v", cmd)
+	}
+	got := next.(Model)
+	want := NewModel(types.DefaultSettings(), "/tmp/settings.toml")
+
+	if got.activeMenu != menuMain {
+		t.Errorf("activeMenu = %q, want %q", got.activeMenu, menuMain)
+	}
+	if got.loadError != "" {
+		t.Errorf("loadError = %q, want empty", got.loadError)
+	}
+	if got.themeIndex != want.themeIndex || len(got.themes) != len(want.themes) {
+		t.Errorf("themes not reset: got idx=%d len=%d, want idx=%d len=%d", got.themeIndex, len(got.themes), want.themeIndex, len(want.themes))
+	}
+	if got.separatorIndex != want.separatorIndex || len(got.separators) != len(want.separators) {
+		t.Errorf("separators not reset: got idx=%d len=%d, want idx=%d len=%d", got.separatorIndex, len(got.separators), want.separatorIndex, len(want.separators))
+	}
+	if got.startCapIndex != want.startCapIndex || len(got.startCaps) != len(want.startCaps) {
+		t.Errorf("startCaps not reset: got idx=%d len=%d, want idx=%d len=%d", got.startCapIndex, len(got.startCaps), want.startCapIndex, len(want.startCaps))
+	}
+	if got.endCapIndex != want.endCapIndex || len(got.endCaps) != len(want.endCaps) {
+		t.Errorf("endCaps not reset: got idx=%d len=%d, want idx=%d len=%d", got.endCapIndex, len(got.endCaps), want.endCapIndex, len(want.endCaps))
+	}
+	if got.colorLevelIndex != want.colorLevelIndex {
+		t.Errorf("colorLevelIndex = %d, want %d", got.colorLevelIndex, want.colorLevelIndex)
+	}
+}
+
+func TestTUI_Update_IgnoresMessagesAfterQuitting(t *testing.T) {
+	m := NewModel(types.DefaultSettings(), "/tmp/settings.toml")
+	m.quitting = true
+	m.activeMenu = menuMain
+	m.cursor = 0
+
+	next, cmd := m.Update(keyCode(tea.KeyDown))
+	got := next.(Model)
+	if cmd != nil {
+		t.Errorf("expected nil cmd after quitting, got %v", cmd)
+	}
+	if got.cursor != 0 || got.activeMenu != menuMain || !got.quitting {
+		t.Errorf("expected model unchanged after quitting, got cursor=%d menu=%q quitting=%v", got.cursor, got.activeMenu, got.quitting)
 	}
 }
 
