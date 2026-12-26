@@ -419,3 +419,17 @@ func TestNewModel_ConcurrentSafety(t *testing.T) {
 		}
 	}
 }
+
+func TestNewModel_UnknownThemeAppendedAsCustom(t *testing.T) {
+	s := types.DefaultSettings()
+	s.Powerline.Theme = "my-custom"
+	m := NewModel(s, "/tmp/settings.toml")
+
+	if m.themeIndex < 0 || m.themeIndex >= len(m.themes) {
+		t.Fatalf("themeIndex out of range: %d (len=%d)", m.themeIndex, len(m.themes))
+	}
+	got := m.themes[m.themeIndex]
+	if got.name != "Custom (my-custom)" || got.value != "my-custom" {
+		t.Errorf("themes[themeIndex] = %+v, want name=%q value=%q", got, "Custom (my-custom)", "my-custom")
+	}
+}

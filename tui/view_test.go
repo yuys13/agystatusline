@@ -146,7 +146,7 @@ func TestWriteChoiceListView(t *testing.T) {
 			m.cursor = tt.cursor
 
 			var sb strings.Builder
-			m.writeChoiceListView(&sb, tt.title, items, tt.activeValue)
+			m.writeChoiceListView(&sb, tt.title, items, tt.activeValue, false)
 			plain := renderer.StripAnsi(sb.String())
 
 			for _, want := range tt.wantLines {
@@ -432,4 +432,45 @@ func TestTUI_MainMenuItems(t *testing.T) {
 			t.Errorf("Expected main menu view to contain %q, but it did not. View output:\n%s", item, viewStr)
 		}
 	}
+}
+
+func TestTUI_View_ActiveIndicators(t *testing.T) {
+	t.Run("trailing space separator matches preset active indicator without mutating setting", func(t *testing.T) {
+		s := types.DefaultSettings()
+		s.Powerline.Separator = "\uE0B0 "
+		m := NewModel(s, "/tmp/settings.toml")
+		m.activeMenu = menuSelectSeparator
+
+		viewStr := renderer.StripAnsi(m.View().Content)
+		if !strings.Contains(viewStr, "Arrow (\uE0B0) (active)") {
+			t.Errorf("expected Arrow separator to show (active), got:\n%s", viewStr)
+		}
+		if m.settings.Powerline.Separator != "\uE0B0 " {
+			t.Errorf("expected setting to remain unmodified %q, got %q", "\uE0B0 ", m.settings.Powerline.Separator)
+		}
+	})
+
+	t.Run("unknown theme shows Custom active entry", func(t *testing.T) {
+		s := types.DefaultSettings()
+		s.Powerline.Theme = "custom"
+		m := NewModel(s, "/tmp/settings.toml")
+		m.activeMenu = menuSelectTheme
+
+		viewStr := renderer.StripAnsi(m.View().Content)
+		if !strings.Contains(viewStr, "Custom (custom) (active)") {
+			t.Errorf("expected Custom (custom) (active) in theme view, got:\n%s", viewStr)
+		}
+	})
+
+	t.Run("invalid color level marks ANSI 16 fallback active", func(t *testing.T) {
+		s := types.DefaultSettings()
+		s.General.ColorLevel = 99
+		m := NewModel(s, "/tmp/settings.toml")
+		m.activeMenu = menuSelectColorLevel
+
+		viewStr := renderer.StripAnsi(m.View().Content)
+		if !strings.Contains(viewStr, "ANSI 16 Colors (Default) (active)") {
+			t.Errorf("expected ANSI 16 fallback to show (active) for invalid ColorLevel, got:\n%s", viewStr)
+		}
+	})
 }

@@ -24,8 +24,8 @@ func (m Model) buildPreviewSettings() types.Settings {
 	previewSettings := m.settings
 	switch m.activeMenu {
 	case menuSelectTheme:
-		if m.cursor >= 0 && m.cursor < len(themesList) {
-			previewSettings.Powerline.Theme = themesList[m.cursor]
+		if m.cursor >= 0 && m.cursor < len(m.themes) {
+			previewSettings.Powerline.Theme = m.themes[m.cursor].value
 		}
 	case menuSelectSeparator:
 		if m.cursor >= 0 && m.cursor < len(m.separators) {
@@ -162,6 +162,12 @@ func (m Model) viewMain(s *strings.Builder) {
 		fmt.Fprintf(s, "%s %s\n", cursorStr, style.Render(item))
 	}
 
+	if m.saveError != "" {
+		s.WriteString("\n")
+		s.WriteString(errorTitleStyle.Render(fmt.Sprintf("Failed to save configuration: %s", m.saveError)))
+		s.WriteString("\n")
+	}
+
 	s.WriteString("\n(Use arrows/jk to navigate, Enter to select, q to quit)\n")
 }
 
@@ -276,29 +282,17 @@ func (m Model) viewAddWidget(s *strings.Builder) {
 }
 
 func (m Model) viewSelectTheme(s *strings.Builder) {
-	s.WriteString(titleStyle.Render("Select Powerline Theme"))
-	s.WriteString("\n\n")
-
-	for i, t := range themesList {
-		cursorStr := " "
-		style := plainStyle
-		if m.cursor == i {
-			cursorStr = ">"
-			style = selectedStyle
-		}
-		themeStr := t
-		if t == m.settings.Powerline.Theme {
-			themeStr += " (active)"
-		}
-		fmt.Fprintf(s, "%s %s\n", cursorStr, style.Render(themeStr))
-	}
-
-	s.WriteString("\n(Use arrows/jk to navigate, Enter to select, Esc: cancel)\n")
+	m.writeChoiceListView(s, "Select Powerline Theme", m.themes, m.settings.Powerline.Theme, false)
 }
 
-func (m Model) writeChoiceListView(s *strings.Builder, title string, items []choiceItem, activeValue string) {
+func (m Model) writeChoiceListView(s *strings.Builder, title string, items []choiceItem, activeValue string, trimRightSpace bool) {
 	s.WriteString(titleStyle.Render(title))
 	s.WriteString("\n\n")
+
+	target := activeValue
+	if trimRightSpace {
+		target = strings.TrimRight(target, " ")
+	}
 
 	for i, item := range items {
 		cursorStr := " "
@@ -308,7 +302,11 @@ func (m Model) writeChoiceListView(s *strings.Builder, title string, items []cho
 			style = selectedStyle
 		}
 		label := item.name
-		if item.value == activeValue {
+		val := item.value
+		if trimRightSpace {
+			val = strings.TrimRight(val, " ")
+		}
+		if val == target {
 			label += " (active)"
 		}
 		fmt.Fprintf(s, "%s %s\n", cursorStr, style.Render(label))
@@ -318,15 +316,15 @@ func (m Model) writeChoiceListView(s *strings.Builder, title string, items []cho
 }
 
 func (m Model) viewSelectSeparator(s *strings.Builder) {
-	m.writeChoiceListView(s, "Select Powerline Separator", m.separators, m.settings.Powerline.Separator)
+	m.writeChoiceListView(s, "Select Powerline Separator", m.separators, m.settings.Powerline.Separator, true)
 }
 
 func (m Model) viewSelectStartCap(s *strings.Builder) {
-	m.writeChoiceListView(s, "Select Powerline Start Cap", m.startCaps, m.settings.Powerline.StartCaps)
+	m.writeChoiceListView(s, "Select Powerline Start Cap", m.startCaps, m.settings.Powerline.StartCaps, false)
 }
 
 func (m Model) viewSelectEndCap(s *strings.Builder) {
-	m.writeChoiceListView(s, "Select Powerline End Cap", m.endCaps, m.settings.Powerline.EndCaps)
+	m.writeChoiceListView(s, "Select Powerline End Cap", m.endCaps, m.settings.Powerline.EndCaps, false)
 }
 
 func (m Model) viewSelectColorLevel(s *strings.Builder) {
@@ -341,7 +339,7 @@ func (m Model) viewSelectColorLevel(s *strings.Builder) {
 			style = selectedStyle
 		}
 		clStr := cl.name
-		if cl.value == m.settings.General.ColorLevel {
+		if i == m.colorLevelIndex {
 			clStr += " (active)"
 		}
 		fmt.Fprintf(s, "%s %s\n", cursorStr, style.Render(clStr))

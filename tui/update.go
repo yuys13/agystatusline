@@ -6,8 +6,13 @@ import (
 )
 
 func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
+	if m.quitting {
+		return m, nil
+	}
+
 	switch msg := msg.(type) {
 	case tea.KeyPressMsg:
+		m.saveError = ""
 		switch msg.String() {
 		case "ctrl+c":
 			m.quitting = true
@@ -62,9 +67,7 @@ func (m Model) updateCorruptedConfig(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	case "enter", "\n":
 		switch m.cursor {
 		case 0: // Load Default Settings
-			m.settings = types.DefaultSettings()
-			m.activeMenu = menuMain
-			m.cursor = 0
+			return NewModel(types.DefaultSettings(), m.configPath), nil
 
 		case 1: // Exit
 			m.quitting = true
@@ -107,10 +110,11 @@ func (m Model) updateMain(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 			m.cursor = m.colorLevelIndex
 
 		case 3: // Save & Exit
-			err := saveSettings(m.configPath, m.settings)
-			if err == nil {
-				m.saved = true
+			if err := saveSettings(m.configPath, m.settings); err != nil {
+				m.saveError = err.Error()
+				return m, nil
 			}
+			m.saved = true
 			m.quitting = true
 			return m, tea.Quit
 
@@ -360,13 +364,13 @@ func (m Model) updateSelectTheme(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		}
 
 	case "down", "j":
-		if m.cursor < len(themesList)-1 {
+		if m.cursor < len(m.themes)-1 {
 			m.cursor++
 		}
 
 	case "enter", "\n":
 		m.themeIndex = m.cursor
-		m.settings.Powerline.Theme = themesList[m.themeIndex]
+		m.settings.Powerline.Theme = m.themes[m.themeIndex].value
 		m.activeMenu = menuPowerline
 		m.cursor = 1
 
