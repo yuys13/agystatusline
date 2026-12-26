@@ -1177,3 +1177,50 @@ func TestGitWidgets_WithGitDataProvider(t *testing.T) {
 		t.Errorf("git-repo body = %q, want %q", body, "agystatusline")
 	}
 }
+
+func TestGetGitProvider_ResolvesWorkspaceFallback(t *testing.T) {
+	tests := []struct {
+		name string
+		ctx  types.RenderContext
+		want string
+	}{
+		{
+			name: "falls back to Workspace.CurrentDir when CWD is empty",
+			ctx: types.RenderContext{
+				Data: types.StatusJSON{
+					CWD: "",
+					Workspace: &types.WorkspaceInfo{
+						CurrentDir: "/ws/current",
+						ProjectDir: "/ws/project",
+					},
+				},
+			},
+			want: "/ws/current",
+		},
+		{
+			name: "falls back to Workspace.ProjectDir when CWD and CurrentDir are empty",
+			ctx: types.RenderContext{
+				Data: types.StatusJSON{
+					CWD: "",
+					Workspace: &types.WorkspaceInfo{
+						ProjectDir: "/ws/project",
+					},
+				},
+			},
+			want: "/ws/project",
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			provider := getGitProvider(tt.ctx)
+			gp, ok := provider.(*GitProvider)
+			if !ok {
+				t.Fatalf("expected *GitProvider, got %T", provider)
+			}
+			if gp.cwd != tt.want {
+				t.Errorf("getGitProvider().cwd = %q, want %q", gp.cwd, tt.want)
+			}
+		})
+	}
+}
