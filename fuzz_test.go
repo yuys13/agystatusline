@@ -16,6 +16,8 @@ func FuzzUnmarshalSettingsWithLegacyFallback(f *testing.F) {
 		[]byte("[powerline]\nenabled = true\ntheme = \"nord\"\n[general]\ncolor_level = 3\n"),
 		[]byte(`invalid = toml [ broken`),
 		[]byte(`lines = [[42]]`),
+		[]byte(`lines = [[{ type = "model", raw = "yes" }]]`),
+		[]byte("[quota.labels]\ngemini-5h = \"X\"\nlines = [[42]]\n"),
 		[]byte(``),
 	}
 	for _, s := range seeds {
@@ -24,8 +26,12 @@ func FuzzUnmarshalSettingsWithLegacyFallback(f *testing.F) {
 
 	f.Fuzz(func(t *testing.T, data []byte) {
 		s1 := types.DefaultSettings()
+		before := cloneSettings(s1)
 		err := unmarshalSettingsWithLegacyFallback(data, &s1)
 		if err != nil {
+			if !reflect.DeepEqual(s1, before) {
+				t.Fatalf("unmarshalSettingsWithLegacyFallback mutated dst on error:\nbefore: %+v\nafter:  %+v", before, s1)
+			}
 			return
 		}
 

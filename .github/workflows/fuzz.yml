@@ -1,0 +1,45 @@
+name: Fuzz
+on:
+  schedule:
+    - cron: '0 3 * * 1'
+  workflow_dispatch:
+    inputs:
+      fuzztime:
+        description: 'Duration to run each fuzz target (e.g. 30s, 2m)'
+        required: false
+        type: string
+        default: '30s'
+permissions:
+  contents: read
+jobs:
+  fuzz:
+    name: Fuzz
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7.0.1
+      - name: Set up Go
+        uses: actions/setup-go@v7.1.0
+        with:
+          go-version-file: 'go.mod'
+      - name: Run fuzz targets
+        env:
+          FUZZTIME: ${{ inputs.fuzztime || '30s' }}
+        run: |
+          set -euo pipefail
+          go test -run='^$' -fuzz='^FuzzGitCacheStateMachine$' -fuzztime="$FUZZTIME" ./utils
+          go test -run='^$' -fuzz='^FuzzTruncateStyledText$' -fuzztime="$FUZZTIME" ./renderer
+          go test -run='^$' -fuzz='^FuzzApplyColors$' -fuzztime="$FUZZTIME" ./renderer
+          go test -run='^$' -fuzz='^FuzzRenderStatusLines$' -fuzztime="$FUZZTIME" ./renderer
+          go test -run='^$' -fuzz='^FuzzModelUpdate$' -fuzztime="$FUZZTIME" ./tui
+          go test -run='^$' -fuzz='^FuzzUnmarshalSettingsWithLegacyFallback$' -fuzztime="$FUZZTIME" .
+          go test -run='^$' -fuzz='^FuzzParseStatusJSON$' -fuzztime="$FUZZTIME" ./types
+      - name: Dump generated crash inputs
+        if: failure()
+        run: |
+          git status --short
+          for f in $(find . -path '*/testdata/fuzz/*' -type f | sort); do
+            echo "=== $f ==="
+            cat "$f"
+          done
