@@ -417,6 +417,10 @@ func TestFormatResetInSeconds(t *testing.T) {
 		{"3660 seconds (1h 1m)", ptr(3660), "1h 1m"},
 		{"86400 seconds (1d)", ptr(86400), "1d"},
 		{"90000 seconds (1d 1h)", ptr(90000), "1d 1h"},
+		{"NaN seconds", ptr(math.NaN()), "0s"},
+		{"-Inf seconds", ptr(math.Inf(-1)), "0s"},
+		{"+Inf seconds saturates to MaxInt64", ptr(math.Inf(1)), "106751991167300d 15h"},
+		{"Overflow float (1e25) saturates to MaxInt64", ptr(1e25), "106751991167300d 15h"},
 	}
 
 	for _, tt := range tests {
@@ -633,6 +637,30 @@ func TestQuotaWidgets_ExtremeBoundaryValues(t *testing.T) {
 				wantTitle:      "Gemini 5h",
 				wantBodyPrefix: "-Inf%",
 				wantColor:      "brightWhite",
+			},
+			{
+				name:           "Huge fraction (1e18) on Quota Bar",
+				widgetType:     "quota-bar-5h",
+				quotaInfo:      types.QuotaInfo{RemainingFraction: new(1e18)},
+				wantTitle:      "Gemini 5h",
+				wantBodyPrefix: "██████████ ",
+				wantColor:      "brightGreen",
+			},
+			{
+				name:           "+Inf fraction on Quota Bar",
+				widgetType:     "quota-bar-5h",
+				quotaInfo:      types.QuotaInfo{RemainingFraction: &infVal},
+				wantTitle:      "Gemini 5h",
+				wantBodyPrefix: "██████████ +Inf%",
+				wantColor:      "brightGreen",
+			},
+			{
+				name:           "-Inf fraction on Quota Bar",
+				widgetType:     "quota-bar-5h",
+				quotaInfo:      types.QuotaInfo{RemainingFraction: &negInfVal},
+				wantTitle:      "Gemini 5h",
+				wantBodyPrefix: "·········· -Inf%",
+				wantColor:      "brightRed",
 			},
 		}
 

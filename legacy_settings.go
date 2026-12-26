@@ -2,6 +2,8 @@ package main
 
 import (
 	"fmt"
+	"maps"
+	"slices"
 	"strings"
 
 	"github.com/pelletier/go-toml/v2"
@@ -24,6 +26,32 @@ type legacySettings struct {
 	General     types.GeneralConfig     `toml:"general"`
 	PayloadDump types.PayloadDumpConfig `toml:"payload_dump"`
 	Quota       types.QuotaConfig       `toml:"quota"`
+}
+
+func cloneSettings(s types.Settings) types.Settings {
+	cloned := s
+	if s.Lines != nil {
+		cloned.Lines = make([][]types.WidgetItem, len(s.Lines))
+		for i, line := range s.Lines {
+			cloned.Lines[i] = slices.Clone(line)
+		}
+	}
+	cloned.Quota.Order = slices.Clone(s.Quota.Order)
+	cloned.Quota.Exclude = slices.Clone(s.Quota.Exclude)
+	cloned.Quota.Labels = maps.Clone(s.Quota.Labels)
+	return cloned
+}
+
+func optionalStringField(m map[string]any, key string) (string, bool, error) {
+	raw, exists := m[key]
+	if !exists {
+		return "", false, nil
+	}
+	str, ok := raw.(string)
+	if !ok {
+		return "", false, fmt.Errorf("invalid widget field %q: expected string, got %T", key, raw)
+	}
+	return str, true, nil
 }
 
 func parseLegacyWidgetItem(raw any) (types.WidgetItem, error) {
@@ -54,25 +82,53 @@ func parseLegacyWidgetItem(raw any) (types.WidgetItem, error) {
 		return w, nil
 
 	case map[string]any:
-		if t, ok := v["type"].(string); ok {
+		t, ok, err := optionalStringField(v, "type")
+		if err != nil {
+			return w, err
+		}
+		if ok {
 			w.Type = strings.TrimSpace(t)
 		}
-		if k, ok := v["key"].(string); ok {
+		k, ok, err := optionalStringField(v, "key")
+		if err != nil {
+			return w, err
+		}
+		if ok {
 			w.Key = strings.TrimSpace(k)
 		}
-		if txt, ok := v["text"].(string); ok {
+		txt, ok, err := optionalStringField(v, "text")
+		if err != nil {
+			return w, err
+		}
+		if ok {
 			w.Text = txt
 		}
-		if sym, ok := v["symbol"].(string); ok {
+		sym, ok, err := optionalStringField(v, "symbol")
+		if err != nil {
+			return w, err
+		}
+		if ok {
 			w.Symbol = sym
 		}
-		if c, ok := v["color"].(string); ok {
+		c, ok, err := optionalStringField(v, "color")
+		if err != nil {
+			return w, err
+		}
+		if ok {
 			w.Color = strings.TrimSpace(c)
 		}
-		if r, ok := v["raw"].(bool); ok {
-			w.Raw = r
+		if rawVal, exists := v["raw"]; exists {
+			b, isBool := rawVal.(bool)
+			if !isBool {
+				return w, fmt.Errorf("invalid widget field %q: expected bool, got %T", "raw", rawVal)
+			}
+			w.Raw = b
 		}
-		if h, ok := v["hint"].(string); ok {
+		h, ok, err := optionalStringField(v, "hint")
+		if err != nil {
+			return w, err
+		}
+		if ok {
 			w.Hint = h
 		}
 		if w.Type == "custom" {
@@ -89,24 +145,25 @@ func parseLegacyWidgetItem(raw any) (types.WidgetItem, error) {
 // unmarshaling first and silently falls back to legacy shorthand string
 // parsing if strict decoding fails.
 func unmarshalSettingsWithLegacyFallback(data []byte, dst *types.Settings) error {
-	strict := *dst
+	strict := cloneSettings(*dst)
 	strictErr := toml.Unmarshal(data, &strict)
 	if strictErr == nil {
 		*dst = strict
 		return nil
 	}
 
+	base := cloneSettings(*dst)
 	legacy := legacySettings{
-		Powerline:   dst.Powerline,
-		General:     dst.General,
-		PayloadDump: dst.PayloadDump,
-		Quota:       dst.Quota,
+		Powerline:   base.Powerline,
+		General:     base.General,
+		PayloadDump: base.PayloadDump,
+		Quota:       base.Quota,
 	}
 	if legacyErr := toml.Unmarshal(data, &legacy); legacyErr != nil {
 		return strictErr
 	}
 
-	lines := dst.Lines
+	lines := base.Lines
 	if legacy.Lines != nil {
 		lines = make([][]types.WidgetItem, len(legacy.Lines))
 		for i, row := range legacy.Lines {
