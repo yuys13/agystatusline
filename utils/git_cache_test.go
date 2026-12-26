@@ -1629,53 +1629,106 @@ func TestRunGit_GitRepoErrorIsNotCached(t *testing.T) {
 }
 
 func TestNonGitCache_InvalidatedOnParentGitInitAndDiskCleanup(t *testing.T) {
-	tempDir := t.TempDir()
-	cacheRoot := filepath.Join(tempDir, "cache")
-	parentDir := filepath.Join(tempDir, "parent")
-	subDir := filepath.Join(parentDir, "nested", "sub")
-	if err := os.MkdirAll(subDir, 0755); err != nil {
-		t.Fatalf("failed to create subDir: %v", err)
+	setup := func(t *testing.T) (parentDir string, subDir string, normSub string, now int64) {
+		t.Helper()
+		tempDir := t.TempDir()
+		cacheRoot := filepath.Join(tempDir, "cache")
+		parentDir = filepath.Join(tempDir, "parent")
+		subDir = filepath.Join(parentDir, "nested", "sub")
+		if err := os.MkdirAll(subDir, 0755); err != nil {
+			t.Fatalf("failed to create subDir: %v", err)
+		}
+		setTestCacheDir(t, cacheRoot)
+		normSub, err := normalizeDirectory(subDir)
+		if err != nil {
+			t.Fatalf("failed to normalize subDir: %v", err)
+		}
+		now = time.Now().UnixMilli()
+		return parentDir, subDir, normSub, now
 	}
 
-	setTestCacheDir(t, cacheRoot)
-	now := time.Now().UnixNano() / int64(time.Millisecond)
-	SetCacheEntry(subDir, "rev-parse --is-inside-work-tree", "", now, 60)
-
-	if _, hit := GetCacheEntry(subDir, "rev-parse --is-inside-work-tree", 60); !hit {
-		t.Fatalf("expected initial negative cache hit for subDir")
-	}
-
-	// Simulate `git init` in parent directory
-	parentGitDir := filepath.Join(parentDir, ".git")
-	if err := os.MkdirAll(parentGitDir, 0755); err != nil {
-		t.Fatalf("failed to create parent .git dir: %v", err)
-	}
-	if err := os.WriteFile(filepath.Join(parentGitDir, "HEAD"), []byte("ref: refs/heads/main\n"), 0644); err != nil {
-		t.Fatalf("failed to write parent HEAD: %v", err)
-	}
-
-	if _, hit := GetCacheEntry(subDir, "rev-parse --is-inside-work-tree", 60); hit {
-		t.Errorf("expected negative cache miss in memory after parent git init")
-	}
-	ClearGitCache()
-	if _, hit := GetCacheEntry(subDir, "rev-parse --is-inside-work-tree", 60); hit {
-		t.Errorf("expected negative cache miss on disk after parent git init")
-	}
-
-	// Writing a positive cache entry should also remove subDir from persistent non-git-cache.json
-	// Seed memory cache entry first so SetCacheEntry sees it came from nonGitCache.
-	normSub, _ := normalizeDirectory(subDir)
-	defaultGitCacheStore.gitCacheMutex.Lock()
-	defaultGitCacheStore.nonGitCache[normSub] = NonGitCacheEntryInternal{CreatedAt: now}
-	defaultGitCacheStore.gitCacheMutex.Unlock()
-
-	SetCacheEntry(subDir, "symbolic-ref --short HEAD", "main", now, 60)
-	pNonGit, err := readPersistentNonGitCache(getNonGitCachePath())
-	if err == nil && pNonGit != nil {
-		if _, exists := pNonGit.Entries[normSub]; exists {
-			t.Errorf("expected %q to be removed from persistent non-git-cache.json after positive write", normSub)
+	initParentGit := func(t *testing.T, parentDir string) {
+		t.Helper()
+		parentGitDir := filepath.Join(parentDir, ".git")
+		if err := os.MkdirAll(parentGitDir, 0755); err != nil {
+			t.Fatalf("failed to create parent .git dir: %v", err)
+		}
+		if err := os.WriteFile(filepath.Join(parentGitDir, "HEAD"), []byte("ref: refs/heads/main\n"), 0644); err != nil {
+			t.Fatalf("failed to write parent HEAD: %v", err)
 		}
 	}
+
+	assertSubRemovedFromDisk := func(t *testing.T, normSub string) {
+		t.Helper()
+		pNonGit, err := readPersistentNonGitCache(getNonGitCachePath())
+		if err != nil || pNonGit == nil {
+			return
+		}
+		if _, exists := pNonGit.Entries[normSub]; exists {
+			t.Errorf("expected %q to be removed from persistent non-git-cache.json", normSub)
+		}
+	}
+
+	t.Run("same-process GetCacheEntry", func(t *testing.T) {
+		parentDir, subDir, normSub, now := setup(t)
+		SetCacheEntry(subDir, "rev-parse --is-inside-work-tree", "", now, 60)
+		if _, hit := GetCacheEntry(subDir, "rev-parse --is-inside-work-tree", 60); !hit {
+			t.Fatalf("expected initial negative cache hit for subDir")
+		}
+
+		initParentGit(t, parentDir)
+		if _, hit := GetCacheEntry(subDir, "rev-parse --is-inside-work-tree", 60); hit {
+			t.Errorf("expected negative cache miss in memory after parent git init")
+		}
+		assertSubRemovedFromDisk(t, normSub)
+	})
+
+	t.Run("fresh-process GetCacheEntry", func(t *testing.T) {
+		parentDir, subDir, normSub, now := setup(t)
+		SetCacheEntry(subDir, "rev-parse --is-inside-work-tree", "", now, 60)
+
+		initParentGit(t, parentDir)
+		ClearGitCache()
+		if _, hit := GetCacheEntry(subDir, "rev-parse --is-inside-work-tree", 60); hit {
+			t.Errorf("expected negative cache miss on disk after parent git init")
+		}
+		assertSubRemovedFromDisk(t, normSub)
+	})
+
+	t.Run("fresh-process RunGit", func(t *testing.T) {
+		parentDir, subDir, normSub, _ := setup(t)
+		ctx := RenderContextDummy{CWD: subDir, GitCacheTTLSeconds: 60}
+		_, runErr := RunGit("symbolic-ref --short HEAD", ctx, 60, func([]string, string) (string, error) {
+			return "", os.ErrNotExist
+		})
+		if runErr == nil {
+			t.Fatalf("expected initial RunGit error outside git repo")
+		}
+
+		initParentGit(t, parentDir)
+		ClearGitCache()
+		out, runErr := RunGit("symbolic-ref --short HEAD", ctx, 60, func([]string, string) (string, error) {
+			return "main", nil
+		})
+		if runErr != nil || out != "main" {
+			t.Fatalf("expected RunGit to succeed with %q, got out=%q err=%v", "main", out, runErr)
+		}
+		assertSubRemovedFromDisk(t, normSub)
+
+		if cached, hit := GetCacheEntry(subDir, "symbolic-ref --short HEAD", 60); !hit || cached != "main" {
+			t.Errorf("expected repo cache hit with %q, got hit=%v out=%q", "main", hit, cached)
+		}
+	})
+
+	t.Run("fresh-process direct SetCacheEntry", func(t *testing.T) {
+		parentDir, subDir, normSub, now := setup(t)
+		SetCacheEntry(subDir, "rev-parse --is-inside-work-tree", "", now, 60)
+
+		initParentGit(t, parentDir)
+		ClearGitCache()
+		SetCacheEntry(subDir, "symbolic-ref --short HEAD", "main", now, 60)
+		assertSubRemovedFromDisk(t, normSub)
+	})
 }
 
 func TestGitCache_InvalidatedWhenGitDirRemoved(t *testing.T) {
@@ -1830,5 +1883,162 @@ func TestGitCache_VirtualProcesses_PreservesNewerEntry(t *testing.T) {
 	}
 	if out, hit := procA.GetCacheEntry(repoDir, "status --porcelain", 60); !hit || out != "newer" {
 		t.Errorf("procA memory cache not synced to newer entry: hit=%v out=%q, want %q", hit, out, "newer")
+	}
+}
+
+func TestRunGit_HealsFutureTimestampOnDisk(t *testing.T) {
+	t.Run("repo cache", func(t *testing.T) {
+		tempDir := t.TempDir()
+		cacheRoot := filepath.Join(tempDir, "cache")
+		repoDir := filepath.Join(tempDir, "repo")
+		gitDir := filepath.Join(repoDir, ".git")
+		if err := os.MkdirAll(gitDir, 0755); err != nil {
+			t.Fatalf("failed to create .git dir: %v", err)
+		}
+		if err := os.WriteFile(filepath.Join(gitDir, "HEAD"), []byte("ref: refs/heads/main\n"), 0644); err != nil {
+			t.Fatalf("failed to write HEAD: %v", err)
+		}
+		if err := os.WriteFile(filepath.Join(gitDir, "index"), []byte("idx"), 0644); err != nil {
+			t.Fatalf("failed to write index: %v", err)
+		}
+
+		now := time.Unix(1700000010, 0)
+		clock := func() time.Time { return now }
+		store := newGitCacheStore(cacheRoot, clock)
+		meta, err := store.getGitRepoMetadata(repoDir)
+		if err != nil || meta == nil {
+			t.Fatalf("failed to read git repo metadata: err=%v meta=%v", err, meta)
+		}
+		normDir, err := normalizeDirectory(repoDir)
+		if err != nil {
+			t.Fatalf("failed to normalize repoDir: %v", err)
+		}
+		staleOut := "future-stale"
+		futureMS := now.Add(60 * time.Second).UnixMilli()
+		writePersistentCache(meta.CachePath, &PersistentGitCacheInternal{
+			Version: GitCacheSchemaVersion,
+			CWD:     normDir,
+			Entries: map[string]GitCacheEntryInternal{
+				"status --porcelain": {
+					Output:       &staleOut,
+					CreatedAt:    futureMS,
+					HeadMtimeMS:  meta.HeadMtimeMS,
+					IndexMtimeMS: meta.IndexMtimeMS,
+				},
+			},
+		})
+
+		ctx := RenderContextDummy{CWD: repoDir, GitCacheTTLSeconds: 60}
+		got, err := store.RunGit("status --porcelain", ctx, 60, func([]string, string) (string, error) {
+			return "fresh-val", nil
+		})
+		if err != nil || got != "fresh-val" {
+			t.Fatalf("RunGit returned got=%q err=%v, want %q", got, err, "fresh-val")
+		}
+
+		if out, hit := store.GetCacheEntry(repoDir, "status --porcelain", 60); !hit || out != "fresh-val" {
+			t.Errorf("memory cache not healed: hit=%v out=%q, want %q", hit, out, "fresh-val")
+		}
+		reader := newGitCacheStore(cacheRoot, clock)
+		if out, hit := reader.GetCacheEntry(repoDir, "status --porcelain", 60); !hit || out != "fresh-val" {
+			t.Errorf("disk cache not healed: hit=%v out=%q, want %q", hit, out, "fresh-val")
+		}
+	})
+
+	t.Run("non-git cache", func(t *testing.T) {
+		tempDir := t.TempDir()
+		cacheRoot := filepath.Join(tempDir, "cache")
+		nonGitDir := filepath.Join(tempDir, "plain")
+		if err := os.MkdirAll(nonGitDir, 0755); err != nil {
+			t.Fatalf("failed to create nonGitDir: %v", err)
+		}
+
+		now := time.Unix(1700000010, 0)
+		clock := func() time.Time { return now }
+		store := newGitCacheStore(cacheRoot, clock)
+		normDir, err := normalizeDirectory(nonGitDir)
+		if err != nil {
+			t.Fatalf("failed to normalize nonGitDir: %v", err)
+		}
+		futureMS := now.Add(60 * time.Second).UnixMilli()
+		writePersistentNonGitCache(store.getNonGitCachePath(), &PersistentNonGitCacheInternal{
+			Version: NonGitCacheSchemaVersion,
+			Entries: map[string]NonGitCacheEntryInternal{
+				normDir: {CreatedAt: futureMS},
+			},
+		})
+
+		ctx := RenderContextDummy{CWD: nonGitDir, GitCacheTTLSeconds: 60}
+		if _, err := store.RunGit("symbolic-ref --short HEAD", ctx, 60, func([]string, string) (string, error) {
+			return "", os.ErrNotExist
+		}); err == nil {
+			t.Fatalf("expected RunGit error outside git repo")
+		}
+
+		if out, hit := store.GetCacheEntry(nonGitDir, "symbolic-ref --short HEAD", 60); !hit || out != "" {
+			t.Errorf("non-git memory cache not healed: hit=%v out=%q, want hit=true out=\"\"", hit, out)
+		}
+		reader := newGitCacheStore(cacheRoot, clock)
+		if out, hit := reader.GetCacheEntry(nonGitDir, "symbolic-ref --short HEAD", 60); !hit || out != "" {
+			t.Errorf("non-git disk cache not healed: hit=%v out=%q, want hit=true out=\"\"", hit, out)
+		}
+	})
+}
+
+func TestRunGit_NonGitPruneDoesNotEvictNewerConcurrentDir(t *testing.T) {
+	tempDir := t.TempDir()
+	cacheRoot := filepath.Join(tempDir, "cache")
+	dirA := filepath.Join(tempDir, "dirA")
+	dirB := filepath.Join(tempDir, "dirB")
+	if err := os.MkdirAll(dirA, 0755); err != nil {
+		t.Fatalf("failed to create dirA: %v", err)
+	}
+	if err := os.MkdirAll(dirB, 0755); err != nil {
+		t.Fatalf("failed to create dirB: %v", err)
+	}
+	normA, err := normalizeDirectory(dirA)
+	if err != nil {
+		t.Fatalf("failed to normalize dirA: %v", err)
+	}
+	normB, err := normalizeDirectory(dirB)
+	if err != nil {
+		t.Fatalf("failed to normalize dirB: %v", err)
+	}
+
+	nowA := time.Unix(1700000010, 0)
+	nowB := nowA.Add(500 * time.Millisecond)
+	procA := newGitCacheStore(cacheRoot, func() time.Time { return nowA })
+	procB := newGitCacheStore(cacheRoot, func() time.Time { return nowB })
+	ctxA := RenderContextDummy{CWD: dirA, GitCacheTTLSeconds: 60}
+	ctxB := RenderContextDummy{CWD: dirB, GitCacheTTLSeconds: 60}
+
+	_, runErr := procA.RunGit("symbolic-ref --short HEAD", ctxA, 60, func([]string, string) (string, error) {
+		_, _ = procB.RunGit("symbolic-ref --short HEAD", ctxB, 60, func([]string, string) (string, error) {
+			return "", os.ErrNotExist
+		})
+		nowA = nowB.Add(100 * time.Millisecond)
+		return "", os.ErrNotExist
+	})
+	if runErr == nil {
+		t.Fatalf("expected procA.RunGit error outside git repo")
+	}
+
+	pCache, readErr := readPersistentNonGitCache(procA.getNonGitCachePath())
+	if readErr != nil || pCache == nil {
+		t.Fatalf("failed to read non-git-cache.json: err=%v cache=%v", readErr, pCache)
+	}
+	if _, ok := pCache.Entries[normA]; !ok {
+		t.Errorf("expected %q in non-git-cache.json, got entries %v", normA, pCache.Entries)
+	}
+	if _, ok := pCache.Entries[normB]; !ok {
+		t.Errorf("expected concurrent newer %q to be preserved in non-git-cache.json, got entries %v", normB, pCache.Entries)
+	}
+
+	reader := newGitCacheStore(cacheRoot, func() time.Time { return nowA })
+	if out, hit := reader.GetCacheEntry(dirA, "symbolic-ref --short HEAD", 60); !hit || out != "" {
+		t.Errorf("expected reader hit for dirA, got hit=%v out=%q", hit, out)
+	}
+	if out, hit := reader.GetCacheEntry(dirB, "symbolic-ref --short HEAD", 60); !hit || out != "" {
+		t.Errorf("expected reader hit for dirB, got hit=%v out=%q", hit, out)
 	}
 }

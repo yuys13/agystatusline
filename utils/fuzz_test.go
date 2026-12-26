@@ -64,12 +64,21 @@ func FuzzGitCacheStateMachine(f *testing.F) {
 			case 0, 1: // RunGit normal execution (fails outside a git repo, like real git)
 				version++
 				wantOut := "out-v" + string(rune('0'+(version%10)))
-				_, _ = p.RunGit(cmd, ctx, ttlSec, func([]string, string) (string, error) {
+				got, runErr := p.RunGit(cmd, ctx, ttlSec, func([]string, string) (string, error) {
 					if _, gitErr := discoverGitDir(dir); gitErr != nil {
 						return "", os.ErrNotExist
 					}
 					return wantOut, nil
 				})
+				if runErr == nil {
+					if cached, hit := p.GetCacheEntry(dir, cmd, ttlSec); !hit || cached != got {
+						t.Fatalf("expected immediate cache hit with %q after RunGit, got hit=%v out=%q", got, hit, cached)
+					}
+				} else if _, gitErr := discoverGitDir(dir); gitErr != nil {
+					if cached, hit := p.GetCacheEntry(dir, cmd, ttlSec); !hit || cached != "" {
+						t.Fatalf("expected immediate non-git cache hit after RunGit error in %q, got hit=%v out=%q", dir, hit, cached)
+					}
+				}
 			case 2, 3: // GetCacheEntry consistency check
 				out, hit := p.GetCacheEntry(dir, cmd, ttlSec)
 				if _, gitErr := discoverGitDir(dir); gitErr != nil && hit && out != "" {

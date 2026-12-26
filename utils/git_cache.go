@@ -356,15 +356,30 @@ func writePersistentNonGitCache(cachePath string, cache *PersistentNonGitCacheIn
 	writeJSONAtomic(cachePath, cache)
 }
 
-func isNonGitEntryFresh(normalizedDir string, entry NonGitCacheEntryInternal, ttlMs int64, now int64) bool {
-	if ttlMs <= 0 || now < entry.CreatedAt || now-entry.CreatedAt > ttlMs {
-		return false
-	}
+func checkNonGitEntryFresh(normalizedDir string, entry NonGitCacheEntryInternal, ttlMs int64, now int64) (fresh bool, hasGit bool) {
 	// Invalidate immediately if a .git directory/file appears in this dir or any parent (e.g., git init).
 	if _, err := discoverGitDir(normalizedDir); err == nil {
-		return false
+		return false, true
 	}
-	return true
+	if ttlMs <= 0 || now < entry.CreatedAt || now-entry.CreatedAt > ttlMs {
+		return false, false
+	}
+	return true, false
+}
+
+func (s *gitCacheStore) removePersistentNonGitEntry(normalizedDir string) {
+	nonGitPath := s.getNonGitCachePath()
+	withCacheFileLock(nonGitPath, func() {
+		pCache, readErr := readPersistentNonGitCache(nonGitPath)
+		if readErr != nil || pCache == nil {
+			return
+		}
+		if _, exists := pCache.Entries[normalizedDir]; !exists {
+			return
+		}
+		delete(pCache.Entries, normalizedDir)
+		writePersistentNonGitCache(nonGitPath, pCache)
+	})
 }
 
 func pruneAndCapNonGitEntries(entries map[string]NonGitCacheEntryInternal, ttlMs int64, now int64) {
@@ -455,15 +470,23 @@ func (s *gitCacheStore) GetCacheEntry(cwd string, command string, ttlSeconds int
 	normalizedDir, normErr := normalizeDirectory(cwd)
 	if normErr == nil {
 		if entry, exists := s.nonGitCache[normalizedDir]; exists {
-			if isNonGitEntryFresh(normalizedDir, entry, ttlMs, now) {
+			fresh, hasGit := checkNonGitEntryFresh(normalizedDir, entry, ttlMs, now)
+			if fresh {
 				return "", true
 			}
 			delete(s.nonGitCache, normalizedDir)
+			if hasGit {
+				s.removePersistentNonGitEntry(normalizedDir)
+			}
 		} else if pCache, pErr := readPersistentNonGitCache(s.getNonGitCachePath()); pErr == nil && pCache != nil {
 			if entry, exists := pCache.Entries[normalizedDir]; exists {
-				if isNonGitEntryFresh(normalizedDir, entry, ttlMs, now) {
+				fresh, hasGit := checkNonGitEntryFresh(normalizedDir, entry, ttlMs, now)
+				if fresh {
 					s.nonGitCache[normalizedDir] = entry
 					return "", true
+				}
+				if hasGit {
+					s.removePersistentNonGitEntry(normalizedDir)
 				}
 			}
 		}
@@ -559,6 +582,7 @@ func (s *gitCacheStore) setCacheEntryWithSnapshot(
 	}
 
 	memoryKey := fmt.Sprintf("%s|%s", command, cwd)
+	now := s.nowMs()
 
 	if err == nil && metadata != nil {
 		normalizedDir, normErr := normalizeDirectory(cwd)
@@ -587,7 +611,8 @@ func (s *gitCacheStore) setCacheEntryWithSnapshot(
 				if existing, ok := pCache.Entries[command]; ok &&
 					existing.HeadMtimeMS == entry.HeadMtimeMS &&
 					existing.IndexMtimeMS == entry.IndexMtimeMS &&
-					existing.CreatedAt > entry.CreatedAt {
+					existing.CreatedAt > entry.CreatedAt &&
+					existing.CreatedAt <= now {
 					s.gitCommandCache[memoryKey] = existing
 					return
 				}
@@ -597,18 +622,11 @@ func (s *gitCacheStore) setCacheEntryWithSnapshot(
 		})
 
 		if wasNonGit {
-			nonGitPath := s.getNonGitCachePath()
-			withCacheFileLock(nonGitPath, func() {
-				pCache, readErr := readPersistentNonGitCache(nonGitPath)
-				if readErr != nil || pCache == nil {
-					return
-				}
-				if _, exists := pCache.Entries[normalizedDir]; !exists {
-					return
-				}
-				delete(pCache.Entries, normalizedDir)
-				writePersistentNonGitCache(nonGitPath, pCache)
-			})
+			s.removePersistentNonGitEntry(normalizedDir)
+		} else if pNonGit, readErr := readPersistentNonGitCache(s.getNonGitCachePath()); readErr == nil && pNonGit != nil {
+			if _, exists := pNonGit.Entries[normalizedDir]; exists {
+				s.removePersistentNonGitEntry(normalizedDir)
+			}
 		}
 	} else if output == "" {
 		if normalizedDir, normErr := normalizeDirectory(cwd); normErr == nil {
@@ -625,13 +643,19 @@ func (s *gitCacheStore) setCacheEntryWithSnapshot(
 					}
 				}
 				if hadMetaCheck {
-					if existing, ok := pCache.Entries[normalizedDir]; ok && existing.CreatedAt > nonGitEntry.CreatedAt {
+					if existing, ok := pCache.Entries[normalizedDir]; ok &&
+						existing.CreatedAt > nonGitEntry.CreatedAt &&
+						existing.CreatedAt <= now {
 						s.nonGitCache[normalizedDir] = existing
 						return
 					}
 				}
 				pCache.Entries[normalizedDir] = nonGitEntry
-				pruneAndCapNonGitEntries(pCache.Entries, int64(ttlSeconds)*1000, timestampMS)
+				pruneNow := timestampMS
+				if hadMetaCheck {
+					pruneNow = max(timestampMS, now)
+				}
+				pruneAndCapNonGitEntries(pCache.Entries, int64(ttlSeconds)*1000, pruneNow)
 				writePersistentNonGitCache(nonGitPath, pCache)
 			})
 		}
