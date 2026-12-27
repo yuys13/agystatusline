@@ -73,7 +73,7 @@
 
             nativeCheckInputs = [ pkgs.gitMinimal ];
 
-            vendorHash = "sha256-CPboH2V/0mCETXD2bMf4FEHPw0+OOS82YzdrV1jJSUc=";
+            vendorHash = "sha256-xs/tNzeOD7ceWgnsSsVentZ9QiXNlmLUWjFo/bSeeS4=";
           };
 
           apps.default = {
